@@ -73,7 +73,7 @@ const env = cleanEnv(process.env, {
     testDefault: "http://webhool.local",
   }),
   DETECT_TIMEOUT: num({
-    desc: "RTSPストリームの取得を開始してから自動終了するまでの時間",
+    desc: "顔検出・認識処理を開始してから自動終了するまでの時間",
     default: 15000,
     testDefault: 500,
   }),

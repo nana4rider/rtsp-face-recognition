@@ -11,6 +11,22 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 let activeRecognition: Promise<void> | undefined;
+let stream: PersistentRtspStream | undefined;
+let latestFrame: Buffer | undefined;
+
+export function startStream(): void {
+  if (stream) return;
+  latestFrame = undefined;
+  stream = new PersistentRtspStream();
+  stream.start();
+}
+
+export async function stopStream(): Promise<void> {
+  const current = stream;
+  stream = undefined;
+  latestFrame = undefined;
+  if (current) await current.stop();
+}
 
 export function startFaceRecognition(): Promise<void> {
   if (activeRecognition) return activeRecognition;
@@ -22,7 +38,6 @@ export function startFaceRecognition(): Promise<void> {
 }
 
 async function recognizeFromStream() {
-  const streamUrl = env.RTSP_URL;
   const controller = new AbortController();
   let timedOut = false;
   const timeout = setTimeout(() => {
@@ -30,47 +45,7 @@ async function recognizeFromStream() {
     controller.abort();
   }, env.DETECT_TIMEOUT);
   try {
-    logger.info("[RTSP] Connecting");
-    const frames = new LatestFrameQueue();
-    const child = spawn(
-      "ffmpeg",
-      [
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-rtsp_transport",
-        "tcp",
-        "-i",
-        streamUrl,
-        "-an",
-        "-f",
-        "image2pipe",
-        "-vcodec",
-        "mjpeg",
-        "pipe:1",
-      ],
-      { stdio: ["ignore", "pipe", "pipe"] },
-    );
-    child.stderr?.resume();
-    void readJpegFrames(child.stdout, controller.signal, frames);
-    const stopProcess = () => child.kill("SIGTERM");
-    controller.signal.addEventListener("abort", stopProcess, { once: true });
-    child.on("error", (err) =>
-      frames.finish(new Error(`FFmpeg failed: ${err.message}`, { cause: err })),
-    );
-    child.on("close", (code) => {
-      frames.finish(
-        code === 0 || controller.signal.aborted
-          ? undefined
-          : new Error(`FFmpeg exited with code ${code}`),
-      );
-    });
-    try {
-      await processFrames(frames, controller.signal);
-    } finally {
-      controller.signal.removeEventListener("abort", stopProcess);
-      if (child.exitCode === null) child.kill("SIGTERM");
-    }
+    await processFrames(controller.signal);
   } catch (err) {
     if (!controller.signal.aborted) throw err;
   } finally {
@@ -80,13 +55,93 @@ async function recognizeFromStream() {
   }
 }
 
-async function processFrames(frames: LatestFrameQueue, signal: AbortSignal) {
+class PersistentRtspStream {
+  private child: ReturnType<typeof spawn> | undefined;
+  private restartTimer: NodeJS.Timeout | undefined;
+  private stopped = false;
+
+  start() {
+    logger.info("[RTSP] Connecting");
+    const child = spawn(
+      "ffmpeg",
+      [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-rtsp_transport",
+        "tcp",
+        "-i",
+        env.RTSP_URL,
+        "-an",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "mjpeg",
+        "pipe:1",
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    this.child = child;
+    child.stderr?.resume();
+    void readJpegFrames(child.stdout);
+    child.on("error", (err) => {
+      if (this.child !== child || this.stopped) return;
+      logger.error("[RTSP] FFmpeg failed:", err);
+    });
+    child.on("close", (code) => {
+      if (this.child !== child) return;
+      this.child = undefined;
+      if (this.stopped) return;
+      if (code !== 0) logger.warn(`[RTSP] FFmpeg exited with code ${code}`);
+      this.scheduleRestart();
+    });
+  }
+
+  async stop() {
+    this.stopped = true;
+    if (this.restartTimer) clearTimeout(this.restartTimer);
+    const child = this.child;
+    if (!child) return;
+    if (child.exitCode !== null) {
+      this.child = undefined;
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      const forceKill = setTimeout(() => {
+        if (child.exitCode === null) child.kill("SIGKILL");
+        this.child = undefined;
+        resolve();
+      }, 2_000);
+      child.once("close", () => {
+        clearTimeout(forceKill);
+        resolve();
+      });
+      child.kill("SIGTERM");
+      forceKill.unref();
+    });
+  }
+
+  private scheduleRestart() {
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = undefined;
+      this.start();
+    }, 2_000);
+    this.restartTimer.unref();
+  }
+}
+
+async function processFrames(signal: AbortSignal) {
   const debugSnapshot = await createDebugSnapshot();
   const startedAt = performance.now();
   const faceImageBuffers: Buffer[] = [];
   let retryCount = 0;
   let detectWebhookSent = false;
-  for await (const imageBuffer of frames) {
+  let previousFrame: Buffer | undefined;
+  while (!signal.aborted) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const imageBuffer = latestFrame;
+    if (!imageBuffer || imageBuffer === previousFrame) continue;
+    previousFrame = imageBuffer;
     if (signal.aborted) break;
     if (faceImageBuffers.length >= env.RECOGNITION_FACE_COUNT) continue;
 
@@ -129,65 +184,16 @@ async function processFrames(frames: LatestFrameQueue, signal: AbortSignal) {
   }
 }
 
-async function readJpegFrames(
-  stream: NodeJS.ReadableStream,
-  signal: AbortSignal,
-  frames: LatestFrameQueue,
-) {
+async function readJpegFrames(stream: NodeJS.ReadableStream) {
   const parser = createJpegFrameParser();
   try {
     for await (const chunk of stream) {
-      if (signal.aborted) break;
-      for (const frame of parser.push(chunk as Uint8Array)) frames.push(frame);
+      for (const frame of parser.push(chunk as Uint8Array)) {
+        latestFrame = frame;
+      }
     }
-    frames.finish();
   } catch (err) {
-    frames.finish(err);
-  }
-}
-
-class LatestFrameQueue implements AsyncIterableIterator<Buffer> {
-  private latestFrame: Buffer | undefined;
-  private wakeReader: (() => void) | undefined;
-  private ended = false;
-  private failure: Error | undefined;
-
-  push(frame: Buffer) {
-    this.latestFrame = frame;
-    this.wakeReader?.();
-    this.wakeReader = undefined;
-  }
-
-  finish(err?: unknown) {
-    this.ended = true;
-    if (err !== undefined) {
-      this.failure =
-        err instanceof Error
-          ? err
-          : new Error("RTSP stream reading failed", { cause: err });
-    }
-    this.wakeReader?.();
-    this.wakeReader = undefined;
-  }
-
-  next(): Promise<IteratorResult<Buffer>> {
-    if (this.latestFrame) {
-      const frame = this.latestFrame;
-      this.latestFrame = undefined;
-      return Promise.resolve({ value: frame, done: false });
-    }
-    if (this.failure) return Promise.reject(this.failure);
-    if (this.ended) return Promise.resolve({ value: undefined, done: true });
-
-    return new Promise((resolve, reject) => {
-      this.wakeReader = () => {
-        void this.next().then(resolve, reject);
-      };
-    });
-  }
-
-  [Symbol.asyncIterator](): AsyncIterableIterator<Buffer> {
-    return this;
+    logger.warn("[RTSP] Stream reading failed:", err);
   }
 }
 

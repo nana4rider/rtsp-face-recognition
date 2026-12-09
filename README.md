@@ -6,46 +6,47 @@
 
 ## 概要
 
-RTSPストリームから画像を取得して顔認識し、Webhookで結果を通知するアプリケーションです。
+RTSPストリームを常時受信し、APIリクエストを契機に顔認識を行ってWebhookで結果を通知するアプリケーションです。
 
 ## フローチャート
 
 ```mermaid
 graph TD
-    start(Webhook受信) --> startStream[RTSPストリーム接続]
-    startStream --> detectFace[画像を解析し顔を検出]
+    processStart(アプリ起動) --> startStream[FFmpegでRTSPストリームへ接続]
+    startStream --> readFrames[JPEGを読み取り最新フレームを保持]
+    readFrames --> readFrames
+    readFrames --> reconnect{ストリーム切断?}
+    reconnect -->|Yes| waitReconnect[2秒待機して再接続]
+    waitReconnect --> startStream
 
-    %% 必要な顔画像数に達するまでのループ
-    detectFace --> faceCount{顔画像数が必要数以上か?}
-    faceCount -->|No| waitAndRetry[再試行: 画像を取得]
-    waitAndRetry --> detectFace
-    faceCount -->|Yes| composeImages[画像を合成]
-
-    %% Recognition
-    composeImages --> sendToRecognition[Amazon Recognitionで顔認識]
-    matched -->|Yes| notifyWebhook[Webhookで一致したIDを通知]
-    notifyWebhook --> stopStream[ストリーミング終了]
-
-    %% Recognition失敗時の処理
-    sendToRecognition --> matched{顔一致あり?}
-    matched -->|No| retry{リトライ可能?}
-    retry -->|Yes| clearFace[顔画像を全てクリア]
-    clearFace --> detectFace
-    retry -->|No| stopStream
-
-    %% タイムアウト処理
-    startStream --> timeout[タイムアウト]
-    timeout --> stopStream
+    trigger(POST /trigger) --> timeout[DETECT_TIMEOUTを計測]
+    trigger --> pollFrame[最新フレームを確認]
+    pollFrame --> detectFace[Face Detectorで顔を検出]
+    detectFace --> faceCount{必要な顔画像数に達した?}
+    faceCount -->|No| pollFrame
+    faceCount -->|Yes| detectWebhook[検出Webhookを送信]
+    detectWebhook --> composeImages[顔画像を合成]
+    composeImages --> recognize[Amazon Rekognitionで顔認識]
+    recognize --> matched{顔一致あり?}
+    matched -->|Yes| notifyWebhook[一致したIDをWebhookで通知]
+    notifyWebhook --> endRecognition[認識処理を終了]
+    matched -->|No| retry{再試行可能?}
+    retry -->|Yes| clearFace[顔画像をクリア]
+    clearFace --> pollFrame
+    retry -->|No| endRecognition
+    timeout -->|時間切れ| endRecognition
 ```
 
-- AWSのコストを抑えるためにFace Detectorを使ってローカルでざっくり検出させています
-- 閾値未満と顔見検出はストリーミング開始直後の荒い画像が原因の可能性が高いのでリトライしています
+- AWSのコストを抑えるため、Face Detectorでローカルの顔検出を行います
+- RTSPストリームはアプリ起動中、常時接続します。認識処理が終わっても接続を維持し、切断時は2秒後に再接続します
+- `/trigger` は認識処理を開始します。`DETECT_TIMEOUT` は認識処理に適用され、時間切れ後もRTSPストリームは維持されます
+- 顔未検出時は次のフレームを確認し続け、認識結果が一致しない場合は設定回数まで再試行します。閾値未満は再試行回数に含めません
 
 ## 使い方
 
 ### 設定
 
-`.env` に `RTSP_URL`（RTSP/RTSPS URL）と `WEBHOOK` を設定します。RTSP映像はFFmpegでJPEGフレームへ変換します（Dockerイメージには同梱済みです）。外部から起動する受信用エンドポイントは `POST /trigger` です。リクエストを受け付けるとすぐ `202 Accepted` を返し、指定したストリームから画像を取得して認識処理を開始します。
+`.env` に `RTSP_URL`（RTSP/RTSPS URL）と `WEBHOOK` を設定します。RTSP映像はFFmpegでJPEGフレームへ変換します（Dockerイメージには同梱済みです）。アプリ起動時にストリームへ接続し、最新フレームを保持します。外部から認識処理を開始する受信用エンドポイントは `POST /trigger` です。リクエストを受け付けるとすぐ `202 Accepted` を返し、接続済みストリームのフレームを使って認識処理を開始します。
 
 ### Native
 

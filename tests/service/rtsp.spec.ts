@@ -2,7 +2,7 @@ import env from "@/env";
 import logger from "@/logger";
 import detectFace from "@/service/face/detect";
 import recognizeFace from "@/service/face/recognize";
-import { startFaceRecognition } from "@/service/rtsp";
+import { startFaceRecognition, startStream, stopStream } from "@/service/rtsp";
 import triggerWebhook from "@/service/webhook";
 import * as imageUtil from "@/util/imageUtil";
 import { spawn } from "node:child_process";
@@ -42,7 +42,7 @@ class FakeChild {
   stdout = new PassThrough();
   stderr = new PassThrough();
   exitCode: number | null = null;
-  kill = vi.fn(() => {
+  kill = vi.fn((_signal?: NodeJS.Signals) => {
     if (this.exitCode === null) this.close(0);
     return true;
   });
@@ -53,6 +53,18 @@ class FakeChild {
     listeners.push(listener);
     this.listeners.set(event, listeners);
     return this;
+  }
+
+  once(event: string, listener: (...args: never[]) => void) {
+    const onceListener = (...args: never[]) => {
+      const listeners = this.listeners.get(event) ?? [];
+      this.listeners.set(
+        event,
+        listeners.filter((registered) => registered !== onceListener),
+      );
+      listener(...args);
+    };
+    return this.on(event, onceListener);
   }
 
   emit(event: string, ...args: never[]) {
@@ -81,15 +93,8 @@ function sendFrame(value: string) {
   child.stdout.write(jpeg(value));
 }
 
-async function settleRecognition() {
+function settleRecognition() {
   const recognition = startFaceRecognition();
-  for (
-    let attempt = 0;
-    attempt < 20 && spawnMock.mock.calls.length === 0;
-    attempt++
-  ) {
-    await Promise.resolve();
-  }
   return { recognition };
 }
 
@@ -114,6 +119,11 @@ describe("startFaceRecognition (RTSP)", () => {
     vi.mocked(triggerWebhook).mockResolvedValue(undefined);
     vi.mocked(mkdir).mockResolvedValue(undefined);
     vi.mocked(writeFile).mockResolvedValue(undefined);
+    startStream();
+  });
+
+  afterEach(async () => {
+    await stopStream();
   });
 
   test("FFmpegを起動し、RTSP URLをログに出さず認識結果を通知する", async () => {
@@ -124,7 +134,7 @@ describe("startFaceRecognition (RTSP)", () => {
     };
     vi.mocked(recognizeFace).mockResolvedValue(result);
 
-    const { recognition } = await settleRecognition();
+    const { recognition } = settleRecognition();
     sendFrame("image-1");
     await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     await recognition;
@@ -144,14 +154,18 @@ describe("startFaceRecognition (RTSP)", () => {
       result,
       duration: expect.any(Number) as unknown,
     });
-    expect(child.kill).toHaveBeenCalledWith("SIGTERM");
+    expect(child.kill).not.toHaveBeenCalled();
   });
 
   test("認識中に再度実行された場合、実行中のPromiseを返す", async () => {
+    vi.mocked(recognizeFace).mockResolvedValue({
+      status: "matched",
+      userId: "person-1",
+      similarity: 98,
+    });
     const recognition = startFaceRecognition();
     expect(startFaceRecognition()).toBe(recognition);
-    await Promise.resolve();
-    child.close(0);
+    sendFrame("image");
     await recognition;
   });
 
@@ -160,17 +174,20 @@ describe("startFaceRecognition (RTSP)", () => {
     vi.mocked(detectFace)
       .mockImplementationOnce(() => detection.promise)
       .mockImplementation((image) => Promise.resolve(Buffer.from(image)));
-    vi.mocked(recognizeFace).mockResolvedValueOnce({ status: "not_found" });
+    vi.mocked(recognizeFace).mockResolvedValue({
+      status: "matched",
+      userId: "latest-person",
+      similarity: 98,
+    });
 
-    const { recognition } = await settleRecognition();
+    const { recognition } = settleRecognition();
     sendFrame("first");
     await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
     sendFrame("stale");
     sendFrame("latest");
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 120));
     detection.resolve(undefined);
     await vi.waitFor(() => expect(detectFace).toHaveBeenCalledTimes(2));
-    child.close(0);
     await recognition;
 
     expect(
@@ -179,39 +196,151 @@ describe("startFaceRecognition (RTSP)", () => {
   });
 
   test("分割されたJPEGフレームを検出処理に渡す", async () => {
-    const { recognition } = await settleRecognition();
+    vi.mocked(recognizeFace).mockResolvedValue({
+      status: "matched",
+      userId: "segmented-person",
+      similarity: 98,
+    });
+    const { recognition } = settleRecognition();
     child.stdout.write(Buffer.from([0x10, ...jpeg("A").subarray(0, 2)]));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 120));
     child.stdout.write(jpeg("A").subarray(2, -1));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 120));
     child.stdout.write(jpeg("A").subarray(-1));
     await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
-    child.close(0);
     await recognition;
     expect(detectFace).toHaveBeenCalledWith(jpeg("A"));
   });
 
-  test("FFmpegがフレームを出力せず終了した場合、正常に完了する", async () => {
-    const { recognition } = await settleRecognition();
+  test("FFmpegが終了した場合、2秒後に再接続する", async () => {
+    vi.useFakeTimers();
+    child.close(2);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("RTSPストリームを二重起動しない", () => {
+    startStream();
+    expect(spawnMock).toHaveBeenCalledOnce();
+  });
+
+  test("再接続待ち中に停止したら再接続しない", async () => {
+    vi.useFakeTimers();
+    child.close(2);
+    await Promise.resolve();
+    await stopStream();
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(spawnMock).toHaveBeenCalledOnce();
+  });
+
+  test("停止時にFFmpegが終了しなければ強制終了する", async () => {
+    vi.useFakeTimers();
+    child.kill.mockImplementation((signal) => {
+      if (signal === "SIGKILL") child.close(0);
+      return true;
+    });
+
+    const stopping = stopStream();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await stopping;
+
+    expect(child.kill).toHaveBeenNthCalledWith(1, "SIGTERM");
+    expect(child.kill).toHaveBeenNthCalledWith(2, "SIGKILL");
+  });
+
+  test("停止タイムアウト時に終了済みのFFmpegは強制終了しない", async () => {
+    vi.useFakeTimers();
+    child.kill.mockImplementation(() => true);
+
+    const stopping = stopStream();
+    child.exitCode = 0;
+    await vi.advanceTimersByTimeAsync(2_000);
+    await stopping;
+
+    expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGTERM");
+  });
+
+  test("停止後に届いたFFmpegエラーは無視する", async () => {
+    const stoppedChild = child;
+    await stopStream();
+    vi.mocked(logger.error).mockClear();
+    stoppedChild.emit("error", new Error("late process error") as never);
+
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  test("正常終了したFFmpegは警告せず再接続する", async () => {
+    vi.useFakeTimers();
     child.close(0);
+    await Promise.resolve();
+    expect(logger.warn).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("FFmpegの実行エラーを記録し、RTSP接続を維持する", () => {
+    child.emit("error", new Error("ffmpeg process error") as never);
+
+    expect(logger.error).toHaveBeenCalledWith(
+      "[RTSP] FFmpeg failed:",
+      expect.any(Error),
+    );
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  test("再試行上限に達したら認識を終了する", async () => {
+    writableEnv.RECOGNITION_MAX_RETRIES = 0;
+    const { recognition } = settleRecognition();
+    sendFrame("not-found");
+
     await recognition;
+
+    expect(recognizeFace).toHaveBeenCalledOnce();
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  test("タイムアウト後の検出エラーは認識終了として扱う", async () => {
+    vi.useFakeTimers();
+    writableEnv.DETECT_TIMEOUT = 150;
+    const detection = deferred<Buffer | undefined>();
+    vi.mocked(detectFace).mockReturnValueOnce(detection.promise);
+    const { recognition } = settleRecognition();
+    sendFrame("pending-detection");
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(detectFace).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(50);
+    detection.reject(new Error("detector failed after timeout"));
+    await recognition;
+
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  test("フレーム待機中にタイムアウトしたら認識ループを抜ける", async () => {
+    vi.useFakeTimers();
+    writableEnv.DETECT_TIMEOUT = 50;
+    const { recognition } = settleRecognition();
+
+    await vi.advanceTimersByTimeAsync(100);
+    await recognition;
+
     expect(detectFace).not.toHaveBeenCalled();
     expect(child.kill).not.toHaveBeenCalled();
   });
 
-  test("FFmpegが異常終了した場合、例外を投げる", async () => {
-    const { recognition } = await settleRecognition();
-    child.close(2);
-    await expect(recognition).rejects.toThrow("FFmpeg exited with code 2");
-  });
+  test("待機中にタイムアウトし、最新フレームがあれば検出しない", async () => {
+    sendFrame("before-trigger");
+    await new Promise((resolve) => setImmediate(resolve));
+    vi.useFakeTimers();
+    writableEnv.DETECT_TIMEOUT = 50;
+    const { recognition } = settleRecognition();
 
-  test("FFmpegの起動エラーは簡潔なエラーメッセージで伝播する", async () => {
-    const { recognition } = await settleRecognition();
-    const cause = Object.assign(new Error("socket refused"), {
-      code: "ECONNREFUSED",
-    });
-    child.emit("error", new Error("spawn failed", { cause }) as never);
-    await expect(recognition).rejects.toThrow("FFmpeg failed: spawn failed");
+    await vi.advanceTimersByTimeAsync(100);
+    await recognition;
+
+    expect(detectFace).not.toHaveBeenCalled();
   });
 
   test("認識に失敗した場合、再試行後の一致結果を通知する", async () => {
@@ -225,10 +354,11 @@ describe("startFaceRecognition (RTSP)", () => {
       .mockRejectedValueOnce(new Error("service unavailable"))
       .mockResolvedValueOnce(result);
 
-    const { recognition } = await settleRecognition();
+    const { recognition } = settleRecognition();
     sendFrame("first-attempt");
     await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     sendFrame("retry-attempt");
+    await new Promise((resolve) => setTimeout(resolve, 120));
     await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(2));
     await recognition;
 
@@ -257,21 +387,25 @@ describe("startFaceRecognition (RTSP)", () => {
         similarity: 80,
       })
       .mockResolvedValueOnce({ status: "not_found" })
-      .mockResolvedValueOnce({ status: "not_found" });
+      .mockResolvedValueOnce({
+        status: "matched",
+        userId: "retry-person",
+        similarity: 98,
+      });
 
-    const { recognition } = await settleRecognition();
+    const { recognition } = settleRecognition();
     sendFrame("below-threshold");
     await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     sendFrame("not-found-retry");
+    await new Promise((resolve) => setTimeout(resolve, 120));
     await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(2));
     sendFrame("retry-limit");
+    await new Promise((resolve) => setTimeout(resolve, 120));
     await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(3));
-    sendFrame("must-not-run");
-    child.close(0);
     await recognition;
 
     expect(recognizeFace).toHaveBeenCalledTimes(3);
-    expect(triggerWebhook).toHaveBeenCalledTimes(1);
+    expect(triggerWebhook).toHaveBeenCalledTimes(2);
     expect(triggerWebhook).toHaveBeenCalledWith({
       type: "detect",
       image: jpeg("below-threshold").toString("base64"),
@@ -280,13 +414,19 @@ describe("startFaceRecognition (RTSP)", () => {
 
   test("初回認識後、設定した回数だけ再試行する", async () => {
     writableEnv.RECOGNITION_MAX_RETRIES = 1;
-    const { recognition } = await settleRecognition();
+    const { recognition } = settleRecognition();
+    vi.mocked(recognizeFace)
+      .mockResolvedValueOnce({ status: "not_found" })
+      .mockResolvedValueOnce({
+        status: "matched",
+        userId: "retry-person",
+        similarity: 98,
+      });
     sendFrame("attempt-1");
     await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(1));
     sendFrame("attempt-2");
+    await new Promise((resolve) => setTimeout(resolve, 120));
     await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(2));
-    sendFrame("must-not-run");
-    child.close(0);
     await recognition;
 
     expect(recognizeFace).toHaveBeenCalledTimes(2);
@@ -303,10 +443,11 @@ describe("startFaceRecognition (RTSP)", () => {
       similarity: 95,
     });
 
-    const { recognition } = await settleRecognition();
+    const { recognition } = settleRecognition();
     sendFrame("one");
     await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
     sendFrame("two");
+    await new Promise((resolve) => setTimeout(resolve, 120));
     await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     await recognition;
 
@@ -318,10 +459,10 @@ describe("startFaceRecognition (RTSP)", () => {
 
   test("顔認識に必要な枚数が0の場合、フレームを処理しない", async () => {
     writableEnv.RECOGNITION_FACE_COUNT = 0;
-    const { recognition } = await settleRecognition();
+    writableEnv.DETECT_TIMEOUT = 120;
+    const { recognition } = settleRecognition();
     sendFrame("ignored");
-    await new Promise((resolve) => setImmediate(resolve));
-    child.close(0);
+    await new Promise((resolve) => setTimeout(resolve, 140));
     await recognition;
     expect(detectFace).not.toHaveBeenCalled();
   });
@@ -330,63 +471,44 @@ describe("startFaceRecognition (RTSP)", () => {
     writableEnv.RECOGNITION_MAX_RETRIES = 0;
     vi.mocked(logger.isDebugEnabled).mockReturnValue(true);
     vi.mocked(detectFace).mockResolvedValue(undefined);
-    const { recognition } = await settleRecognition();
+    writableEnv.DETECT_TIMEOUT = 150;
+    const { recognition } = settleRecognition();
     sendFrame("no-face");
     await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
-    child.close(0);
+    await new Promise((resolve) => setTimeout(resolve, 160));
     await recognition;
     expect(recognizeFace).not.toHaveBeenCalled();
     expect(triggerWebhook).not.toHaveBeenCalled();
   });
 
-  test("認識がタイムアウトした場合、キュー内のフレームを処理しない", async () => {
-    writableEnv.DETECT_TIMEOUT = 50;
+  test("認識がタイムアウトしてもRTSPストリームを維持する", async () => {
+    vi.useFakeTimers();
+    writableEnv.DETECT_TIMEOUT = 150;
     const detection = deferred<Buffer | undefined>();
     vi.mocked(detectFace).mockReturnValueOnce(detection.promise);
-    child.kill.mockImplementation(() => {
-      child.exitCode = 0;
-      child.stdout.write(jpeg("arrived-after-abort"));
-      child.close(0);
-      return true;
-    });
-    const { recognition } = await settleRecognition();
-    child.stdout.write(Buffer.concat([jpeg("processing"), jpeg("queued")]));
+    const { recognition } = settleRecognition();
+    sendFrame("processing");
+    await vi.advanceTimersByTimeAsync(100);
     await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await vi.advanceTimersByTimeAsync(50);
     detection.resolve(undefined);
     await recognition;
     expect(detectFace).toHaveBeenCalledOnce();
+    expect(child.kill).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledWith("[RTSP] Recognition timed out");
   });
 
-  test("タイムアウト後に発生したストリームエラーを無視する", async () => {
-    vi.useFakeTimers();
-    writableEnv.DETECT_TIMEOUT = 100;
-    child.kill.mockImplementation(() => {
-      child.exitCode = 0;
-      child.emit("error", new Error("closed by abort") as never);
-      child.emit("close", 0 as never);
-      return true;
-    });
-    const { recognition } = await settleRecognition();
-    await vi.advanceTimersByTimeAsync(100);
-    await recognition;
-    expect(logger.info).toHaveBeenCalledWith("[RTSP] Recognition timed out");
-  });
-
-  test("ストリームエラーを伝播し、Error以外はErrorに変換する", async () => {
-    const { recognition } = await settleRecognition();
-    await new Promise((resolve) => setImmediate(resolve));
-    child.stdout.on("error", () => undefined);
+  test("RTSPストリーム読み取りエラーをログに記録する", async () => {
+    writableEnv.DETECT_TIMEOUT = 150;
+    const { recognition } = settleRecognition();
     child.stdout.destroy(new Error("broken stdout"));
-    await expect(recognition).rejects.toThrow("broken stdout");
-
-    child = new FakeChild();
-    spawnMock.mockReturnValueOnce(child as never);
-    child.stdout.destroy("broken stdout" as never);
-    await expect(startFaceRecognition()).rejects.toThrow(
-      "RTSP stream reading failed",
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    await recognition;
+    expect(logger.warn).toHaveBeenCalledWith(
+      "[RTSP] Stream reading failed:",
+      expect.any(Error),
     );
+    expect(child.kill).not.toHaveBeenCalled();
   });
 
   test("スナップショットディレクトリの作成に失敗した場合、認識Promiseをrejectする", async () => {
@@ -404,7 +526,7 @@ describe("startFaceRecognition (RTSP)", () => {
       userId: "debug-person",
       similarity: 99,
     });
-    const { recognition } = await settleRecognition();
+    const { recognition } = settleRecognition();
     sendFrame("debug-image");
     await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     await recognition;
@@ -417,8 +539,10 @@ describe("startFaceRecognition (RTSP)", () => {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
     resolve = resolvePromise;
+    reject = rejectPromise;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }

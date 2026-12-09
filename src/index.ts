@@ -1,12 +1,15 @@
 import logger from "@/logger";
 import initializeHttpServer from "@/service/http";
+import * as rtsp from "@/service/rtsp";
 
 async function main() {
+  rtsp.startStream();
   const http = await initializeHttpServer();
 
   const handleShutdown = async () => {
     logger.info("shutdown");
     await http.close();
+    await rtsp.stopStream();
     process.exit(0);
   };
 
