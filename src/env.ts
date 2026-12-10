@@ -47,6 +47,10 @@ const env = cleanEnv(process.env, {
     desc: "https://nana4rider.github.io/openapi-ui/?face-detector#/default/post_detect",
     default: undefined,
   }),
+  DETECT_BRIGHTNESS_THRESHOLD: num({
+    desc: "https://nana4rider.github.io/openapi-ui/?face-detector#/default/post_detect",
+    default: undefined,
+  }),
   DETECT_PADDING: num({
     desc: "https://nana4rider.github.io/openapi-ui/?face-detector#/default/post_detect",
     default: 20,
