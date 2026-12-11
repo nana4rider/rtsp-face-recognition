@@ -73,8 +73,8 @@ const env = cleanEnv(process.env, {
   }),
   WEBHOOK: url({
     desc: "顔検出・認識結果を通知するWebhook URL",
-    example: "http://webhool.local",
-    testDefault: "http://webhool.local",
+    example: "http://webhook.local",
+    testDefault: "http://webhook.local",
   }),
   DETECT_TIMEOUT: num({
     desc: "顔検出・認識処理を開始してから自動終了するまでの時間",
