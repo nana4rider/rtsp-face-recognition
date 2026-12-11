@@ -330,17 +330,18 @@ describe("startFaceRecognition (RTSP)", () => {
     expect(child.kill).not.toHaveBeenCalled();
   });
 
-  test("待機中にタイムアウトし、最新フレームがあれば検出しない", async () => {
+  test("認識開始時に最新フレームがあればすぐ検出する", async () => {
     sendFrame("before-trigger");
     await new Promise((resolve) => setImmediate(resolve));
     vi.useFakeTimers();
     writableEnv.DETECT_TIMEOUT = 50;
+    writableEnv.RECOGNITION_MAX_RETRIES = 0;
     const { recognition } = settleRecognition();
 
     await vi.advanceTimersByTimeAsync(100);
     await recognition;
 
-    expect(detectFace).not.toHaveBeenCalled();
+    expect(detectFace).toHaveBeenCalledOnce();
   });
 
   test("認識に失敗した場合、再試行後の一致結果を通知する", async () => {

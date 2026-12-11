@@ -1,6 +1,6 @@
 {
   "name": "rtsp-face-recognition",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "RTSPストリームから画像を取得して顔認識し、Webhookで結果を通知するアプリケーション",
   "author": "nana4rider",
   "license": "ISC",

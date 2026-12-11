@@ -137,18 +137,35 @@ async function processFrames(signal: AbortSignal) {
   let retryCount = 0;
   let detectWebhookSent = false;
   let previousFrame: Buffer | undefined;
+  const waitMinimumInterval = () =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, 100);
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
   while (!signal.aborted) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    const minimumInterval = waitMinimumInterval();
     const imageBuffer = latestFrame;
-    if (!imageBuffer || imageBuffer === previousFrame) continue;
+    if (!imageBuffer || imageBuffer === previousFrame) {
+      await minimumInterval;
+      continue;
+    }
     previousFrame = imageBuffer;
-    if (signal.aborted) break;
     if (faceImageBuffers.length >= env.RECOGNITION_FACE_COUNT) continue;
 
-    logger.debug(`receive buffer length: ${imageBuffer.length}`);
+    logger.debug("[RTSP] Processing frame");
     const faceBuffer = await detectFace(imageBuffer);
     void debugSnapshot?.write(imageBuffer, faceBuffer ? "success" : "failure");
-    if (!faceBuffer) continue;
+    if (!faceBuffer) {
+      await minimumInterval;
+      continue;
+    }
     faceImageBuffers.push(faceBuffer);
     logger.info(`[RTSP] ${faceImageBuffers.length} faces detected.`);
 
@@ -204,11 +221,11 @@ interface DebugSnapshot {
 async function createDebugSnapshot(): Promise<DebugSnapshot | undefined> {
   if (!logger.isDebugEnabled()) return undefined;
 
-  const dir = path.join("snapshot", dayjs().format("YYYY-MM-DD-HH-mm-ss"));
+  const dir = path.join("snapshot", dayjs().format("YYYYMMDD_HHmmss"));
   await mkdir(dir, { recursive: true });
   return {
     async write(imageBuffer, suffix) {
-      const timestamp = dayjs().format("YYYY-MM-DD-HH-mm-ss-SSS");
+      const timestamp = dayjs().format("YYYYMMDD_HHmmss_SSS");
       await writeFile(
         path.join(dir, `${timestamp}_${suffix}.jpg`),
         imageBuffer,
