@@ -104,6 +104,8 @@ describe("startFaceRecognition (RTSP)", () => {
     vi.useRealTimers();
     writableEnv.RTSP_URL = "rtsp://camera.local/stream";
     writableEnv.DETECT_TIMEOUT = 10_000;
+    writableEnv.RTSP_FRAME_INTERVAL = 1;
+    writableEnv.RECOGNITION_RETRY_INTERVAL = 1;
     writableEnv.RECOGNITION_FACE_COUNT = 1;
     writableEnv.RECOGNITION_MAX_RETRIES = 2;
     child = new FakeChild();
@@ -153,6 +155,7 @@ describe("startFaceRecognition (RTSP)", () => {
       type: "recognition",
       result,
       duration: expect.any(Number) as unknown,
+      retryCount: 0,
     });
     expect(child.kill).not.toHaveBeenCalled();
   });
@@ -376,6 +379,7 @@ describe("startFaceRecognition (RTSP)", () => {
       type: "recognition",
       result,
       duration: expect.any(Number) as unknown,
+      retryCount: 1,
     });
   });
 

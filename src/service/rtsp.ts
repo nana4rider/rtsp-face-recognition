@@ -137,12 +137,12 @@ async function processFrames(signal: AbortSignal) {
   let retryCount = 0;
   let detectWebhookSent = false;
   let previousFrame: Buffer | undefined;
-  const waitMinimumInterval = () =>
+  const waitForMinimumInterval = (milliseconds: number) =>
     new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         signal.removeEventListener("abort", onAbort);
         resolve();
-      }, 100);
+      }, milliseconds);
       const onAbort = () => {
         clearTimeout(timer);
         resolve();
@@ -150,10 +150,10 @@ async function processFrames(signal: AbortSignal) {
       signal.addEventListener("abort", onAbort, { once: true });
     });
   while (!signal.aborted) {
-    const minimumInterval = waitMinimumInterval();
+    const frameInterval = waitForMinimumInterval(env.RTSP_FRAME_INTERVAL);
     const imageBuffer = latestFrame;
     if (!imageBuffer || imageBuffer === previousFrame) {
-      await minimumInterval;
+      await frameInterval;
       continue;
     }
     previousFrame = imageBuffer;
@@ -163,7 +163,7 @@ async function processFrames(signal: AbortSignal) {
     const faceBuffer = await detectFace(imageBuffer);
     void debugSnapshot?.write(imageBuffer, faceBuffer ? "success" : "failure");
     if (!faceBuffer) {
-      await minimumInterval;
+      await frameInterval;
       continue;
     }
     faceImageBuffers.push(faceBuffer);
@@ -178,6 +178,9 @@ async function processFrames(signal: AbortSignal) {
       });
     }
 
+    const recognitionInterval = waitForMinimumInterval(
+      env.RECOGNITION_RETRY_INTERVAL,
+    );
     const composite = await composeImages(faceImageBuffers);
     void debugSnapshot?.write(composite, "composite");
     let result: RecognizeResult | undefined;
@@ -189,7 +192,12 @@ async function processFrames(signal: AbortSignal) {
     const duration = Math.round(performance.now() - startedAt);
     if (result?.status === "matched") {
       logger.info(`[Recognition] recognize: ${JSON.stringify(result)}`);
-      await triggerWebhook({ type: "recognition", result, duration });
+      await triggerWebhook({
+        type: "recognition",
+        result,
+        duration,
+        retryCount,
+      });
       return;
     }
 
@@ -198,6 +206,7 @@ async function processFrames(signal: AbortSignal) {
       if (retryCount > env.RECOGNITION_MAX_RETRIES) return;
     }
     faceImageBuffers.length = 0;
+    await recognitionInterval;
   }
 }
 

@@ -81,6 +81,16 @@ const env = cleanEnv(process.env, {
     default: 15000,
     testDefault: 500,
   }),
+  RTSP_FRAME_INTERVAL: num({
+    desc: "RTSPフレーム確認の最小間隔",
+    default: 100,
+    testDefault: 1,
+  }),
+  RECOGNITION_RETRY_INTERVAL: num({
+    desc: "顔認識に失敗した後、次の試行までの最小間隔",
+    default: 600,
+    testDefault: 1,
+  }),
   RECOGNITION_FACE_COUNT: num({
     desc: "顔認識APIに渡す顔の数",
     default: 3,
