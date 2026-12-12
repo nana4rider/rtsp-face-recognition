@@ -34,6 +34,26 @@ const env = cleanEnv(process.env, {
     example: "rtsp://camera.local/stream",
     testDefault: "rtsp://camera.local/stream",
   }),
+  RTSP_CROP_START_X: num({
+    desc: "FFmpegで切り出す範囲の開始X座標",
+    default: undefined,
+  }),
+  RTSP_CROP_START_Y: num({
+    desc: "FFmpegで切り出す範囲の開始Y座標",
+    default: undefined,
+  }),
+  RTSP_CROP_END_X: num({
+    desc: "FFmpegで切り出す範囲の終了X座標",
+    default: undefined,
+  }),
+  RTSP_CROP_END_Y: num({
+    desc: "FFmpegで切り出す範囲の終了Y座標",
+    default: undefined,
+  }),
+  FFMPEG_JPEG_QUALITY: num({
+    desc: "FFmpegのJPEG出力品質",
+    default: 1,
+  }),
   FACE_DETECTOR_API: url({
     desc: "https://nana4rider.github.io/openapi-ui/?face-detector#/default/post_detect",
     example: "http://face-detector.local",
@@ -50,22 +70,6 @@ const env = cleanEnv(process.env, {
   DETECT_PADDING: num({
     desc: "https://nana4rider.github.io/openapi-ui/?face-detector#/default/post_detect",
     default: 20,
-  }),
-  DETECT_START_X: num({
-    desc: "https://nana4rider.github.io/openapi-ui/?face-detector#/default/post_detect",
-    default: undefined,
-  }),
-  DETECT_START_Y: num({
-    desc: "https://nana4rider.github.io/openapi-ui/?face-detector#/default/post_detect",
-    default: undefined,
-  }),
-  DETECT_END_X: num({
-    desc: "https://nana4rider.github.io/openapi-ui/?face-detector#/default/post_detect",
-    default: undefined,
-  }),
-  DETECT_END_Y: num({
-    desc: "https://nana4rider.github.io/openapi-ui/?face-detector#/default/post_detect",
-    default: undefined,
   }),
   WEBHOOK: url({
     desc: "顔検出・認識結果を通知するWebhook URL",

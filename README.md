@@ -48,6 +48,8 @@ graph TD
 
 `.env` に `RTSP_URL`（RTSP/RTSPS URL）と `WEBHOOK` を設定します。RTSP映像はFFmpegでJPEGフレームへ変換します（Dockerイメージには同梱済みです）。アプリ起動時にストリームへ接続し、最新フレームを保持します。外部から認識処理を開始する受信用エンドポイントは `POST /trigger` です。リクエストを受け付けるとすぐ `202 Accepted` を返し、接続済みストリームのフレームを使って認識処理を開始します。
 
+FFmpeg側で映像を切り抜く場合は `RTSP_CROP_START_X`、`RTSP_CROP_START_Y`、`RTSP_CROP_END_X`、`RTSP_CROP_END_Y` をすべて設定します。値は元映像上のピクセル座標で、開始位置を含み終了位置を含まない範囲です。これらを省略すると映像全体を使います。
+
 ### Native
 
 ```sh

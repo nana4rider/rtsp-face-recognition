@@ -62,25 +62,47 @@ class PersistentRtspStream {
 
   start() {
     logger.info("[RTSP] Connecting");
-    const child = spawn(
-      "ffmpeg",
-      [
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-rtsp_transport",
-        "tcp",
-        "-i",
-        env.RTSP_URL,
-        "-an",
-        "-f",
-        "image2pipe",
-        "-vcodec",
-        "mjpeg",
-        "pipe:1",
-      ],
-      { stdio: ["ignore", "pipe", "pipe"] },
+    const crop = [
+      env.RTSP_CROP_START_X,
+      env.RTSP_CROP_START_Y,
+      env.RTSP_CROP_END_X,
+      env.RTSP_CROP_END_Y,
+    ];
+    const hasCrop = crop.every((value) => value !== undefined);
+    const ffmpegArgs = [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-rtsp_transport",
+      "tcp",
+      "-i",
+      env.RTSP_URL,
+      "-an",
+    ];
+    if (hasCrop) {
+      const [startX, startY, endX, endY] = crop as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      ffmpegArgs.push(
+        "-vf",
+        `crop=${endX - startX}:${endY - startY}:${startX}:${startY}`,
+      );
+    }
+    ffmpegArgs.push(
+      "-f",
+      "image2pipe",
+      "-vcodec",
+      "mjpeg",
+      "-q:v",
+      env.FFMPEG_JPEG_QUALITY.toString(),
+      "pipe:1",
     );
+    const child = spawn("ffmpeg", ffmpegArgs, {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     this.child = child;
     child.stderr?.resume();
     void readJpegFrames(child.stdout);

@@ -103,6 +103,11 @@ describe("startFaceRecognition (RTSP)", () => {
     vi.clearAllMocks();
     vi.useRealTimers();
     writableEnv.RTSP_URL = "rtsp://camera.local/stream";
+    writableEnv.RTSP_CROP_START_X = undefined;
+    writableEnv.RTSP_CROP_START_Y = undefined;
+    writableEnv.RTSP_CROP_END_X = undefined;
+    writableEnv.RTSP_CROP_END_Y = undefined;
+    writableEnv.FFMPEG_JPEG_QUALITY = 1;
     writableEnv.DETECT_TIMEOUT = 10_000;
     writableEnv.RTSP_FRAME_INTERVAL = 1;
     writableEnv.RECOGNITION_RETRY_INTERVAL = 1;
@@ -143,7 +148,12 @@ describe("startFaceRecognition (RTSP)", () => {
 
     expect(spawnMock).toHaveBeenCalledWith(
       "ffmpeg",
-      expect.arrayContaining(["-i", env.RTSP_URL]),
+      expect.arrayContaining([
+        "-i",
+        env.RTSP_URL,
+        "-q:v",
+        env.FFMPEG_JPEG_QUALITY.toString(),
+      ]),
       { stdio: ["ignore", "pipe", "pipe"] },
     );
     expect(logger.info).toHaveBeenCalledWith("[RTSP] Connecting");
@@ -158,6 +168,21 @@ describe("startFaceRecognition (RTSP)", () => {
       retryCount: 0,
     });
     expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  test("設定された範囲で映像をcropしてFFmpegを起動する", async () => {
+    await stopStream();
+    writableEnv.RTSP_CROP_START_X = 10;
+    writableEnv.RTSP_CROP_START_Y = 20;
+    writableEnv.RTSP_CROP_END_X = 110;
+    writableEnv.RTSP_CROP_END_Y = 220;
+    startStream();
+
+    expect(spawnMock).toHaveBeenLastCalledWith(
+      "ffmpeg",
+      expect.arrayContaining(["-vf", "crop=100:200:10:20"]),
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
   });
 
   test("認識中に再度実行された場合、実行中のPromiseを返す", async () => {

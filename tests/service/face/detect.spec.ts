@@ -57,11 +57,6 @@ describe("detectFace", () => {
     writableEnv.DETECT_MIN_SIZE = 100;
     writableEnv.DETECT_MAX_SIZE = 150;
     writableEnv.DETECT_PADDING = 10;
-    writableEnv.DETECT_START_X = 200;
-    writableEnv.DETECT_START_Y = 300;
-    writableEnv.DETECT_END_X = 400;
-    writableEnv.DETECT_END_Y = 500;
-
     const requestData = Buffer.from("requestData");
 
     mockFetchResponse.mockReturnValueOnce({
@@ -82,9 +77,9 @@ describe("detectFace", () => {
     expect(formData.get("minSize")).toBe("100");
     expect(formData.get("maxSize")).toBe("150");
     expect(formData.get("padding")).toBe("10");
-    expect(formData.get("startX")).toBe("200");
-    expect(formData.get("startY")).toBe("300");
-    expect(formData.get("endX")).toBe("400");
-    expect(formData.get("endY")).toBe("500");
+    expect(formData.has("startX")).toBe(false);
+    expect(formData.has("startY")).toBe(false);
+    expect(formData.has("endX")).toBe(false);
+    expect(formData.has("endY")).toBe(false);
   });
 });

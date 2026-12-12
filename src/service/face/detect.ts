@@ -12,18 +12,6 @@ export default async function detectFace(
     formData.append("maxSize", env.DETECT_MAX_SIZE.toString());
   }
   formData.append("padding", env.DETECT_PADDING.toString());
-  if (env.DETECT_START_X) {
-    formData.append("startX", env.DETECT_START_X.toString());
-  }
-  if (env.DETECT_START_Y) {
-    formData.append("startY", env.DETECT_START_Y.toString());
-  }
-  if (env.DETECT_END_X) {
-    formData.append("endX", env.DETECT_END_X.toString());
-  }
-  if (env.DETECT_END_Y) {
-    formData.append("endY", env.DETECT_END_Y.toString());
-  }
   formData.append("file", reqBlob, "image.jpg");
 
   const response = await fetch(`${env.FACE_DETECTOR_API}/detect`, {
