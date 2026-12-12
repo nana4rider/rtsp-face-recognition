@@ -11,12 +11,6 @@ export default async function detectFace(
   if (env.DETECT_MAX_SIZE !== undefined) {
     formData.append("maxSize", env.DETECT_MAX_SIZE.toString());
   }
-  if (env.DETECT_BRIGHTNESS_THRESHOLD !== undefined) {
-    formData.append(
-      "brightnessThreshold",
-      env.DETECT_BRIGHTNESS_THRESHOLD.toString(),
-    );
-  }
   formData.append("padding", env.DETECT_PADDING.toString());
   if (env.DETECT_START_X) {
     formData.append("startX", env.DETECT_START_X.toString());
