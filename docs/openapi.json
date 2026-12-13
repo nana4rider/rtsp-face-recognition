@@ -3,7 +3,7 @@
   "info": {
     "title": "RTSP Face Recognition",
     "description": "RTSPストリームから画像を取得して顔認識し、Webhookで結果を通知するアプリケーション",
-    "version": "2.4.1"
+    "version": "2.5.0"
   },
   "components": {
     "schemas": {}
@@ -38,6 +38,28 @@
                       "type": "string",
                       "enum": [
                         "accepted"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "認識処理中、またはクールダウン中です。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "認識処理中、またはクールダウン中です。",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "rejected"
                       ]
                     }
                   },

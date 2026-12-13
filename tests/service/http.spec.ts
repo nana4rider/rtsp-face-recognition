@@ -77,4 +77,15 @@ describe("initializeHttpServer", () => {
       expect.any(Error),
     );
   });
+
+  test("POST /trigger エンドポイントで認識処理を受け付けられない場合、429を返す", async () => {
+    vi.mocked(startFaceRecognition).mockReturnValueOnce(undefined);
+    const response = await server.inject({
+      method: "POST",
+      url: "/trigger",
+    });
+
+    expect(response.statusCode).toBe(429);
+    expect(response.json()).toEqual({ status: "rejected" });
+  });
 });

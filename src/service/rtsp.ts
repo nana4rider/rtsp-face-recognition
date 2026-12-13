@@ -11,6 +11,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 let activeRecognition: Promise<void> | undefined;
+let lastRecognitionStartedAt: number | undefined;
 let stream: PersistentRtspStream | undefined;
 let latestFrame: Buffer | undefined;
 
@@ -28,8 +29,17 @@ export async function stopStream(): Promise<void> {
   if (current) await current.stop();
 }
 
-export function startFaceRecognition(): Promise<void> {
-  if (activeRecognition) return activeRecognition;
+export function startFaceRecognition(): Promise<void> | undefined {
+  const now = Date.now();
+  if (
+    activeRecognition ||
+    (env.RECOGNITION_COOLDOWN > 0 &&
+      lastRecognitionStartedAt !== undefined &&
+      now - lastRecognitionStartedAt < env.RECOGNITION_COOLDOWN)
+  ) {
+    return undefined;
+  }
+  lastRecognitionStartedAt = now;
   logger.info("[RTSP] Recognition started");
   activeRecognition = recognizeFromStream().finally(() => {
     activeRecognition = undefined;
@@ -43,7 +53,7 @@ async function recognizeFromStream() {
   const timeout = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, env.DETECT_TIMEOUT);
+  }, env.RECOGNITION_TIMEOUT);
   try {
     await processFrames(controller.signal);
   } catch (err) {

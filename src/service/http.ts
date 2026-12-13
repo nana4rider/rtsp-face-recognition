@@ -38,11 +38,23 @@ export function route(server: FastifyInstance) {
             },
             required: ["status"],
           },
+          429: {
+            description: "認識処理中、またはクールダウン中です。",
+            type: "object",
+            properties: {
+              status: { type: "string", const: "rejected" },
+            },
+            required: ["status"],
+          },
         },
       },
     },
     (_request, reply) => {
-      void startFaceRecognition().catch((err: unknown) => {
+      const recognition = startFaceRecognition();
+      if (!recognition) {
+        return reply.code(429).send({ status: "rejected" });
+      }
+      void recognition.catch((err: unknown) => {
         logger.error("[RTSP] Face recognition failed:", err);
       });
       return reply.code(202).send({ status: "accepted" });

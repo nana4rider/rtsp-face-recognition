@@ -19,7 +19,7 @@ graph TD
     reconnect -->|Yes| waitReconnect[2秒待機して再接続]
     waitReconnect --> startStream
 
-    trigger(POST /trigger) --> timeout[DETECT_TIMEOUTを計測]
+    trigger(POST /trigger) --> timeout[RECOGNITION_TIMEOUTを計測]
     trigger --> pollFrame[最新フレームを確認]
     pollFrame --> detectFace[Face Detectorで顔を検出]
     detectFace --> faceCount{必要な顔画像数に達した?}
@@ -39,7 +39,7 @@ graph TD
 
 - AWSのコストを抑えるため、Face Detectorでローカルの顔検出を行います
 - RTSPストリームはアプリ起動中、常時接続します。認識処理が終わっても接続を維持し、切断時は2秒後に再接続します
-- `/trigger` は認識処理を開始します。`DETECT_TIMEOUT` は認識処理に適用され、時間切れ後もRTSPストリームは維持されます
+- `/trigger` は認識処理を開始します。`RECOGNITION_TIMEOUT` は認識処理に適用され、時間切れ後もRTSPストリームは維持されます。処理中、または開始から `RECOGNITION_COOLDOWN` が経過していない場合は `429 Too Many Requests` を返します
 - 顔未検出時は次のフレームを確認し続け、認識結果が一致しない場合は設定回数まで再試行します。閾値未満は再試行回数に含めません
 
 ## 使い方

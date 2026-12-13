@@ -76,10 +76,15 @@ const env = cleanEnv(process.env, {
     example: "http://webhook.local",
     testDefault: "http://webhook.local",
   }),
-  DETECT_TIMEOUT: num({
-    desc: "顔検出・認識処理を開始してから自動終了するまでの時間",
-    default: 15000,
+  RECOGNITION_TIMEOUT: num({
+    desc: "顔認識処理を開始してから自動終了するまでの時間",
+    default: 60000,
     testDefault: 500,
+  }),
+  RECOGNITION_COOLDOWN: num({
+    desc: "顔認識処理の開始から次の処理を受け付けるまでの時間",
+    default: 60000,
+    testDefault: 0,
   }),
   RTSP_FRAME_INTERVAL: num({
     desc: "RTSPフレーム確認の最小間隔",
@@ -88,7 +93,7 @@ const env = cleanEnv(process.env, {
   }),
   RECOGNITION_RETRY_INTERVAL: num({
     desc: "顔認識に失敗した後、次の試行までの最小間隔",
-    default: 600,
+    default: 1000,
     testDefault: 1,
   }),
   RECOGNITION_FACE_COUNT: num({

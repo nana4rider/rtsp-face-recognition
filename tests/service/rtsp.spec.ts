@@ -108,7 +108,8 @@ describe("startFaceRecognition (RTSP)", () => {
     writableEnv.RTSP_CROP_END_X = undefined;
     writableEnv.RTSP_CROP_END_Y = undefined;
     writableEnv.FFMPEG_JPEG_QUALITY = 1;
-    writableEnv.DETECT_TIMEOUT = 10_000;
+    writableEnv.RECOGNITION_TIMEOUT = 10_000;
+    writableEnv.RECOGNITION_COOLDOWN = 0;
     writableEnv.RTSP_FRAME_INTERVAL = 1;
     writableEnv.RECOGNITION_RETRY_INTERVAL = 1;
     writableEnv.RECOGNITION_FACE_COUNT = 1;
@@ -185,16 +186,39 @@ describe("startFaceRecognition (RTSP)", () => {
     );
   });
 
-  test("認識中に再度実行された場合、実行中のPromiseを返す", async () => {
+  test("認識中に再度実行された場合、受け付けない", async () => {
     vi.mocked(recognizeFace).mockResolvedValue({
       status: "matched",
       userId: "person-1",
       similarity: 98,
     });
     const recognition = startFaceRecognition();
-    expect(startFaceRecognition()).toBe(recognition);
+    expect(startFaceRecognition()).toBeUndefined();
     sendFrame("image");
     await recognition;
+  });
+
+  test("処理終了後もクールダウン中は受け付けず、期限後に受け付ける", async () => {
+    vi.useFakeTimers();
+    await vi.advanceTimersByTimeAsync(1_000);
+    writableEnv.RECOGNITION_COOLDOWN = 1_000;
+    writableEnv.RECOGNITION_MAX_RETRIES = 0;
+    sendFrame("image");
+    await vi.advanceTimersByTimeAsync(1);
+
+    const recognition = startFaceRecognition();
+    expect(recognition).toBeInstanceOf(Promise);
+    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
+    await recognition;
+
+    expect(startFaceRecognition()).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    writableEnv.RECOGNITION_TIMEOUT = 10;
+    const nextRecognition = startFaceRecognition();
+    expect(nextRecognition).toBeInstanceOf(Promise);
+    await vi.advanceTimersByTimeAsync(10);
+    await nextRecognition;
   });
 
   test("顔検出中に届いたフレームは最新の1枚だけ処理する", async () => {
@@ -331,7 +355,7 @@ describe("startFaceRecognition (RTSP)", () => {
 
   test("タイムアウト後の検出エラーは認識終了として扱う", async () => {
     vi.useFakeTimers();
-    writableEnv.DETECT_TIMEOUT = 150;
+    writableEnv.RECOGNITION_TIMEOUT = 150;
     const detection = deferred<Buffer | undefined>();
     vi.mocked(detectFace).mockReturnValueOnce(detection.promise);
     const { recognition } = settleRecognition();
@@ -348,7 +372,7 @@ describe("startFaceRecognition (RTSP)", () => {
 
   test("フレーム待機中にタイムアウトしたら認識ループを抜ける", async () => {
     vi.useFakeTimers();
-    writableEnv.DETECT_TIMEOUT = 50;
+    writableEnv.RECOGNITION_TIMEOUT = 50;
     const { recognition } = settleRecognition();
 
     await vi.advanceTimersByTimeAsync(100);
@@ -362,7 +386,7 @@ describe("startFaceRecognition (RTSP)", () => {
     sendFrame("before-trigger");
     await new Promise((resolve) => setImmediate(resolve));
     vi.useFakeTimers();
-    writableEnv.DETECT_TIMEOUT = 50;
+    writableEnv.RECOGNITION_TIMEOUT = 50;
     writableEnv.RECOGNITION_MAX_RETRIES = 0;
     const { recognition } = settleRecognition();
 
@@ -490,7 +514,7 @@ describe("startFaceRecognition (RTSP)", () => {
 
   test("顔認識に必要な枚数が0の場合、フレームを処理しない", async () => {
     writableEnv.RECOGNITION_FACE_COUNT = 0;
-    writableEnv.DETECT_TIMEOUT = 120;
+    writableEnv.RECOGNITION_TIMEOUT = 120;
     const { recognition } = settleRecognition();
     sendFrame("ignored");
     await new Promise((resolve) => setTimeout(resolve, 140));
@@ -502,7 +526,7 @@ describe("startFaceRecognition (RTSP)", () => {
     writableEnv.RECOGNITION_MAX_RETRIES = 0;
     vi.mocked(logger.isDebugEnabled).mockReturnValue(true);
     vi.mocked(detectFace).mockResolvedValue(undefined);
-    writableEnv.DETECT_TIMEOUT = 150;
+    writableEnv.RECOGNITION_TIMEOUT = 150;
     const { recognition } = settleRecognition();
     sendFrame("no-face");
     await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
@@ -514,7 +538,7 @@ describe("startFaceRecognition (RTSP)", () => {
 
   test("認識がタイムアウトしてもRTSPストリームを維持する", async () => {
     vi.useFakeTimers();
-    writableEnv.DETECT_TIMEOUT = 150;
+    writableEnv.RECOGNITION_TIMEOUT = 150;
     const detection = deferred<Buffer | undefined>();
     vi.mocked(detectFace).mockReturnValueOnce(detection.promise);
     const { recognition } = settleRecognition();
@@ -530,7 +554,7 @@ describe("startFaceRecognition (RTSP)", () => {
   });
 
   test("RTSPストリーム読み取りエラーをログに記録する", async () => {
-    writableEnv.DETECT_TIMEOUT = 150;
+    writableEnv.RECOGNITION_TIMEOUT = 150;
     const { recognition } = settleRecognition();
     child.stdout.destroy(new Error("broken stdout"));
     await new Promise((resolve) => setTimeout(resolve, 160));
