@@ -1,8 +1,10 @@
 import logger from "@/logger";
+import { checkFaceDetectorHealth } from "@/service/face/detect";
 import initializeHttpServer from "@/service/http";
 import * as rtsp from "@/service/rtsp";
 
 async function main() {
+  await checkFaceDetectorHealth();
   rtsp.startStream();
   const http = await initializeHttpServer();
 

@@ -1,6 +1,6 @@
 import env from "@/env";
 import logger from "@/logger";
-import detectFace from "@/service/face/detect";
+import { detectFace } from "@/service/face/detect";
 import type { RecognizeResult } from "@/service/face/recognize";
 import recognizeFace from "@/service/face/recognize";
 import triggerWebhook from "@/service/webhook";
