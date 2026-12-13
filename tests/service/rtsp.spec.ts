@@ -379,6 +379,7 @@ describe("startFaceRecognition (RTSP)", () => {
       userId: "retry-person",
       similarity: 92,
     };
+    vi.mocked(logger.isDebugEnabled).mockReturnValue(true);
     vi.mocked(recognizeFace)
       .mockRejectedValueOnce(new Error("service unavailable"))
       .mockResolvedValueOnce(result);

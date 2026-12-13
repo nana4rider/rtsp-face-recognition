@@ -15,7 +15,7 @@ export type RecognizeResult =
 export default async function recognizeFace(
   imageBuffer: Buffer,
 ): Promise<RecognizeResult> {
-  logger.info("[Rekognition] 開始");
+  logger.info("[Rekognition] Starting face recognition...");
 
   const command = new SearchUsersByImageCommand({
     CollectionId: env.AWS_REKOGNITION_COLLECTION_ID,
@@ -28,22 +28,22 @@ export default async function recognizeFace(
   const { UserMatches: matches } = result;
 
   const user = matches ? matches.shift() : undefined;
-  if (!user?.User?.UserId) {
-    logger.info("[Rekognition] 登録されていない");
+  const similarity = user?.Similarity;
+  if (!user?.User?.UserId || similarity === undefined) {
+    logger.info("[Recognition] No matching user found");
     return { status: "not_found" };
   }
 
-  const similarity = user.Similarity;
-
-  if (
-    similarity === undefined ||
-    (env.FACE_MATCH_THRESHOLD && env.FACE_MATCH_THRESHOLD > similarity)
-  ) {
-    if (similarity === undefined) return { status: "not_found" };
-    logger.info("[Rekognition] 検出されているが閾値を下回っている");
+  if (env.FACE_MATCH_THRESHOLD && env.FACE_MATCH_THRESHOLD > similarity) {
+    logger.info(
+      `[Recognition] Similarity below threshold: userId=${user.User.UserId}, similarity=${similarity}`,
+    );
     return { status: "below_threshold", userId: user.User.UserId, similarity };
   }
 
+  logger.info(
+    `[Recognition] Matched: userId=${user.User.UserId}, similarity=${similarity}`,
+  );
   return {
     status: "matched",
     userId: user.User.UserId,

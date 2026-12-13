@@ -62,13 +62,6 @@ class PersistentRtspStream {
 
   start() {
     logger.info("[RTSP] Connecting");
-    const crop = [
-      env.RTSP_CROP_START_X,
-      env.RTSP_CROP_START_Y,
-      env.RTSP_CROP_END_X,
-      env.RTSP_CROP_END_Y,
-    ];
-    const hasCrop = crop.every((value) => value !== undefined);
     const ffmpegArgs = [
       "-hide_banner",
       "-loglevel",
@@ -79,13 +72,16 @@ class PersistentRtspStream {
       env.RTSP_URL,
       "-an",
     ];
-    if (hasCrop) {
-      const [startX, startY, endX, endY] = crop as [
-        number,
-        number,
-        number,
-        number,
-      ];
+    if (
+      env.RTSP_CROP_START_X !== undefined &&
+      env.RTSP_CROP_START_Y !== undefined &&
+      env.RTSP_CROP_END_X !== undefined &&
+      env.RTSP_CROP_END_Y !== undefined
+    ) {
+      const startX = env.RTSP_CROP_START_X;
+      const startY = env.RTSP_CROP_START_Y;
+      const endX = env.RTSP_CROP_END_X;
+      const endY = env.RTSP_CROP_END_Y;
       ffmpegArgs.push(
         "-vf",
         `crop=${endX - startX}:${endY - startY}:${startX}:${startY}`,
@@ -204,16 +200,18 @@ async function processFrames(signal: AbortSignal) {
       env.RECOGNITION_RETRY_INTERVAL,
     );
     const composite = await composeImages(faceImageBuffers);
-    void debugSnapshot?.write(composite, "composite");
     let result: RecognizeResult | undefined;
     try {
       result = await recognizeFace(composite);
     } catch (err) {
       logger.warn("[Recognition] Failed:", err);
     }
+    void debugSnapshot?.write(
+      composite,
+      `recognize_${result?.status ?? "error"}`,
+    );
     const duration = Math.round(performance.now() - startedAt);
     if (result?.status === "matched") {
-      logger.info(`[Recognition] recognize: ${JSON.stringify(result)}`);
       await triggerWebhook({
         type: "recognition",
         result,
