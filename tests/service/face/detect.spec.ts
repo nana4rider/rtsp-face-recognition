@@ -1,5 +1,5 @@
 import env from "@/env";
-import { checkFaceDetectorHealth, detectFace } from "@/service/face/detect";
+import detectFace from "@/service/face/detect";
 import type { Writable } from "type-fest";
 
 const writableEnv: Writable<typeof env> = env;
@@ -81,32 +81,5 @@ describe("detectFace", () => {
     expect(formData.has("startY")).toBe(false);
     expect(formData.has("endX")).toBe(false);
     expect(formData.has("endY")).toBe(false);
-  });
-});
-
-describe("checkFaceDetectorHealth", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  test("ヘルスチェックが成功した場合、正常終了する", async () => {
-    mockFetchResponse.mockReturnValueOnce({ ok: true } as Response);
-
-    await expect(checkFaceDetectorHealth()).resolves.toBeUndefined();
-
-    expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      `${env.FACE_DETECTOR_API}/health`,
-    );
-  });
-
-  test("ヘルスチェックが失敗した場合、エラーを投げる", async () => {
-    mockFetchResponse.mockReturnValueOnce({
-      ok: false,
-      status: 503,
-    } as Response);
-
-    await expect(checkFaceDetectorHealth()).rejects.toThrow(
-      "Face detector health check failed: HTTP 503",
-    );
   });
 });

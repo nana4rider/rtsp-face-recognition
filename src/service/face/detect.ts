@@ -2,7 +2,7 @@ import env from "@/env";
 import logger from "@/logger";
 import { blobToBuffer, bufferToBlob } from "@/util/dataTransformUtil";
 
-export async function detectFace(
+export default async function detectFace(
   imageBuffer: Buffer,
 ): Promise<Buffer | undefined> {
   const reqBlob = bufferToBlob(imageBuffer);
@@ -30,14 +30,4 @@ export async function detectFace(
   }
 
   return blobToBuffer(await response.blob());
-}
-
-export async function checkFaceDetectorHealth(): Promise<void> {
-  const response = await fetch(`${env.FACE_DETECTOR_API}/health`);
-  if (!response.ok) {
-    throw new Error(
-      `Face detector health check failed: HTTP ${response.status}`,
-    );
-  }
-  logger.info("[Face detector] Health check passed");
 }

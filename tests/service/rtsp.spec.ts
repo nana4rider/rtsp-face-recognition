@@ -1,6 +1,6 @@
 import env from "@/env";
 import logger from "@/logger";
-import { detectFace } from "@/service/face/detect";
+import detectFace from "@/service/face/detect";
 import recognizeFace from "@/service/face/recognize";
 import { startFaceRecognition, startStream, stopStream } from "@/service/rtsp";
 import triggerWebhook from "@/service/webhook";
@@ -23,7 +23,7 @@ vi.mock("@/logger", () => ({
     isDebugEnabled: vi.fn(),
   },
 }));
-vi.mock("@/service/face/detect", () => ({ detectFace: vi.fn() }));
+vi.mock("@/service/face/detect", () => ({ default: vi.fn() }));
 vi.mock("@/service/face/recognize", () => ({ default: vi.fn() }));
 vi.mock("@/service/webhook", () => ({ default: vi.fn() }));
 vi.mock("@/util/imageUtil", async (importOriginal) => {
