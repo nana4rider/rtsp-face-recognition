@@ -111,6 +111,7 @@ describe("startFaceRecognition (RTSP)", () => {
     writableEnv.RECOGNITION_TIMEOUT = 10_000;
     writableEnv.RECOGNITION_COOLDOWN = 0;
     writableEnv.RTSP_FRAME_INTERVAL = 1;
+    writableEnv.RTSP_IDENTICAL_FRAME_LIMIT = 100;
     writableEnv.RECOGNITION_RETRY_INTERVAL = 1;
     writableEnv.RECOGNITION_FACE_COUNT = 1;
     writableEnv.RECOGNITION_MAX_RETRIES = 2;
@@ -262,6 +263,47 @@ describe("startFaceRecognition (RTSP)", () => {
     await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
     await recognition;
     expect(detectFace).toHaveBeenCalledWith(jpeg("A"));
+  });
+
+  test("同一フレームが設定枚数連続したらFFmpegを再起動する", async () => {
+    vi.useFakeTimers();
+    writableEnv.RTSP_IDENTICAL_FRAME_LIMIT = 3;
+    const frame = jpeg("frozen");
+    child.stdout.write(Buffer.concat([frame, frame, frame]));
+    await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith("SIGTERM"));
+    await Promise.resolve();
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      "[RTSP] Received 3 identical frames; restarting FFmpeg",
+    );
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("古いFFmpegのフレームと停止後のフレームを無視する", async () => {
+    vi.useFakeTimers();
+    const oldChild = child;
+    const replacement = new FakeChild();
+    spawnMock.mockReturnValueOnce(replacement as never);
+    oldChild.emit("close", 1 as never);
+    await vi.advanceTimersByTimeAsync(2_000);
+    writableEnv.RTSP_IDENTICAL_FRAME_LIMIT = 3;
+    const frame = jpeg("stale");
+    oldChild.stdout.write(Buffer.concat([frame, frame, frame]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(logger.warn).not.toHaveBeenCalledWith(
+      "[RTSP] Received 3 identical frames; restarting FFmpeg",
+    );
+
+    replacement.kill.mockImplementation(() => true);
+    const stopping = stopStream();
+    replacement.stdout.write(Buffer.concat([frame, frame, frame]));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await stopping;
+    expect(replacement.kill).toHaveBeenNthCalledWith(1, "SIGTERM");
+    expect(replacement.kill).toHaveBeenNthCalledWith(2, "SIGKILL");
+    expect(replacement.kill).toHaveBeenCalledTimes(2);
   });
 
   test("FFmpegが終了した場合、2秒後に再接続する", async () => {

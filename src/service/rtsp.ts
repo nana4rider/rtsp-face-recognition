@@ -115,7 +115,21 @@ class PersistentRtspStream {
     });
     this.child = child;
     child.stderr?.resume();
-    void readJpegFrames(child.stdout);
+    void readJpegFrames(
+      child.stdout,
+      (frame) => {
+        if (this.child !== child || this.stopped) return;
+        latestFrame = frame;
+      },
+      () => {
+        if (this.child !== child || this.stopped) return;
+        logger.warn(
+          `[RTSP] Received ${env.RTSP_IDENTICAL_FRAME_LIMIT} identical frames; restarting FFmpeg`,
+        );
+        latestFrame = undefined;
+        child.kill("SIGTERM");
+      },
+    );
     child.on("error", (err) => {
       if (this.child !== child || this.stopped) return;
       logger.error("[RTSP] FFmpeg failed:", err);
@@ -244,12 +258,27 @@ async function processFrames(signal: AbortSignal) {
   }
 }
 
-async function readJpegFrames(stream: NodeJS.ReadableStream) {
+async function readJpegFrames(
+  stream: NodeJS.ReadableStream,
+  onFrame: (frame: Buffer) => void,
+  onRepeatedFrames: () => void,
+) {
   const parser = createJpegFrameParser();
+  let previousFrame: Buffer | undefined;
+  let identicalFrameCount = 0;
   try {
     for await (const chunk of stream) {
       for (const frame of parser.push(chunk as Uint8Array)) {
-        latestFrame = frame;
+        if (previousFrame?.equals(frame)) {
+          identicalFrameCount++;
+          if (identicalFrameCount >= env.RTSP_IDENTICAL_FRAME_LIMIT) {
+            onRepeatedFrames();
+          }
+          continue;
+        }
+        previousFrame = frame;
+        identicalFrameCount = 1;
+        onFrame(frame);
       }
     }
   } catch (err) {
