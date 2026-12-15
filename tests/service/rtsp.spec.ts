@@ -269,7 +269,7 @@ describe("startFaceRecognition (RTSP)", () => {
     vi.useFakeTimers();
     writableEnv.RTSP_IDENTICAL_FRAME_LIMIT = 3;
     const frame = jpeg("frozen");
-    child.stdout.write(Buffer.concat([frame, frame, frame]));
+    child.stdout.write(Buffer.concat([frame, frame, frame, frame, frame]));
     await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith("SIGTERM"));
     await Promise.resolve();
 
@@ -278,6 +278,8 @@ describe("startFaceRecognition (RTSP)", () => {
         /^\[RTSP\] Received 3 identical frames in \d+ms; restarting FFmpeg$/,
       ),
     );
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGTERM");
     await vi.advanceTimersByTimeAsync(2_000);
     expect(spawnMock).toHaveBeenCalledTimes(2);
   });

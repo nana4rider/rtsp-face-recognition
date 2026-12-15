@@ -114,6 +114,7 @@ class PersistentRtspStream {
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.child = child;
+    let restartRequested = false;
     child.stderr?.resume();
     void readJpegFrames(
       child.stdout,
@@ -122,7 +123,8 @@ class PersistentRtspStream {
         latestFrame = frame;
       },
       (elapsedMilliseconds) => {
-        if (this.child !== child || this.stopped) return;
+        if (this.child !== child || this.stopped || restartRequested) return;
+        restartRequested = true;
         logger.warn(
           `[RTSP] Received ${env.RTSP_IDENTICAL_FRAME_LIMIT} identical frames in ${Math.round(elapsedMilliseconds)}ms; restarting FFmpeg`,
         );
