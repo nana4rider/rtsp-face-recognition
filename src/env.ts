@@ -93,7 +93,8 @@ const env = cleanEnv(process.env, {
   }),
   RTSP_IDENTICAL_FRAME_LIMIT: num({
     desc: "同一フレームが連続した場合にRTSPを再接続するまでの枚数",
-    default: 100,
+    // NOTE: 値が小さすぎると、起動時の初期フレーム取得で再接続が発生してしまうため、デフォルト値は大きめに設定すること
+    default: 200,
     testDefault: 100,
   }),
   RECOGNITION_RETRY_INTERVAL: num({

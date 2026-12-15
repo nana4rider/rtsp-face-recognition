@@ -121,10 +121,10 @@ class PersistentRtspStream {
         if (this.child !== child || this.stopped) return;
         latestFrame = frame;
       },
-      () => {
+      (elapsedMilliseconds) => {
         if (this.child !== child || this.stopped) return;
         logger.warn(
-          `[RTSP] Received ${env.RTSP_IDENTICAL_FRAME_LIMIT} identical frames; restarting FFmpeg`,
+          `[RTSP] Received ${env.RTSP_IDENTICAL_FRAME_LIMIT} identical frames in ${Math.round(elapsedMilliseconds)}ms; restarting FFmpeg`,
         );
         latestFrame = undefined;
         child.kill("SIGTERM");
@@ -261,23 +261,26 @@ async function processFrames(signal: AbortSignal) {
 async function readJpegFrames(
   stream: NodeJS.ReadableStream,
   onFrame: (frame: Buffer) => void,
-  onRepeatedFrames: () => void,
+  onRepeatedFrames: (elapsedMilliseconds: number) => void,
 ) {
   const parser = createJpegFrameParser();
   let previousFrame: Buffer | undefined;
   let identicalFrameCount = 0;
+  let identicalFrameStartedAt: number | undefined;
   try {
     for await (const chunk of stream) {
       for (const frame of parser.push(chunk as Uint8Array)) {
         if (previousFrame?.equals(frame)) {
           identicalFrameCount++;
+          identicalFrameStartedAt ??= performance.now();
           if (identicalFrameCount >= env.RTSP_IDENTICAL_FRAME_LIMIT) {
-            onRepeatedFrames();
+            onRepeatedFrames(performance.now() - identicalFrameStartedAt);
           }
           continue;
         }
         previousFrame = frame;
         identicalFrameCount = 1;
+        identicalFrameStartedAt = undefined;
         onFrame(frame);
       }
     }

@@ -274,7 +274,9 @@ describe("startFaceRecognition (RTSP)", () => {
     await Promise.resolve();
 
     expect(logger.warn).toHaveBeenCalledWith(
-      "[RTSP] Received 3 identical frames; restarting FFmpeg",
+      expect.stringMatching(
+        /^\[RTSP\] Received 3 identical frames in \d+ms; restarting FFmpeg$/,
+      ),
     );
     await vi.advanceTimersByTimeAsync(2_000);
     expect(spawnMock).toHaveBeenCalledTimes(2);
@@ -292,7 +294,9 @@ describe("startFaceRecognition (RTSP)", () => {
     oldChild.stdout.write(Buffer.concat([frame, frame, frame]));
     await vi.advanceTimersByTimeAsync(0);
     expect(logger.warn).not.toHaveBeenCalledWith(
-      "[RTSP] Received 3 identical frames; restarting FFmpeg",
+      expect.stringMatching(
+        /^\[RTSP\] Received 3 identical frames in \d+ms; restarting FFmpeg$/,
+      ),
     );
 
     replacement.kill.mockImplementation(() => true);
