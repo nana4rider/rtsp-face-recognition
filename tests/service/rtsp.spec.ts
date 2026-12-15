@@ -270,7 +270,7 @@ describe("startFaceRecognition (RTSP)", () => {
     writableEnv.RTSP_IDENTICAL_FRAME_LIMIT = 3;
     const frame = jpeg("frozen");
     child.stdout.write(Buffer.concat([frame, frame, frame, frame, frame]));
-    await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith("SIGTERM"));
+    await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith("SIGKILL"));
     await Promise.resolve();
 
     expect(logger.warn).toHaveBeenCalledWith(
@@ -279,7 +279,7 @@ describe("startFaceRecognition (RTSP)", () => {
       ),
     );
     expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGTERM");
+    expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL");
     await vi.advanceTimersByTimeAsync(2_000);
     expect(spawnMock).toHaveBeenCalledTimes(2);
   });

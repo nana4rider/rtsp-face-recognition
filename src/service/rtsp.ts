@@ -129,7 +129,7 @@ class PersistentRtspStream {
           `[RTSP] Received ${env.RTSP_IDENTICAL_FRAME_LIMIT} identical frames in ${Math.round(elapsedMilliseconds)}ms; restarting FFmpeg`,
         );
         latestFrame = undefined;
-        child.kill("SIGTERM");
+        child.kill("SIGKILL");
       },
     );
     child.on("error", (err) => {
