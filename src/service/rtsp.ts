@@ -102,6 +102,8 @@ class PersistentRtspStream {
       );
     }
     ffmpegArgs.push(
+      "-fps_mode",
+      "passthrough",
       "-f",
       "image2pipe",
       "-vcodec",
@@ -114,24 +116,11 @@ class PersistentRtspStream {
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.child = child;
-    let restartRequested = false;
     child.stderr?.resume();
-    void readJpegFrames(
-      child.stdout,
-      (frame) => {
-        if (this.child !== child || this.stopped) return;
-        latestFrame = frame;
-      },
-      (elapsedMilliseconds) => {
-        if (this.child !== child || this.stopped || restartRequested) return;
-        restartRequested = true;
-        logger.warn(
-          `[RTSP] Received ${env.RTSP_IDENTICAL_FRAME_LIMIT} identical frames in ${Math.round(elapsedMilliseconds)}ms; restarting FFmpeg`,
-        );
-        latestFrame = undefined;
-        child.kill("SIGKILL");
-      },
-    );
+    void readJpegFrames(child.stdout, (frame) => {
+      if (this.child !== child || this.stopped) return;
+      latestFrame = frame;
+    });
     child.on("error", (err) => {
       if (this.child !== child || this.stopped) return;
       logger.error("[RTSP] FFmpeg failed:", err);
@@ -263,26 +252,12 @@ async function processFrames(signal: AbortSignal) {
 async function readJpegFrames(
   stream: NodeJS.ReadableStream,
   onFrame: (frame: Buffer) => void,
-  onRepeatedFrames: (elapsedMilliseconds: number) => void,
 ) {
   const parser = createJpegFrameParser();
-  let previousFrame: Buffer | undefined;
-  let identicalFrameCount = 0;
-  let identicalFrameStartedAt: number | undefined;
   try {
     for await (const chunk of stream) {
       for (const frame of parser.push(chunk as Uint8Array)) {
-        if (previousFrame?.equals(frame)) {
-          identicalFrameCount++;
-          identicalFrameStartedAt ??= performance.now();
-          if (identicalFrameCount >= env.RTSP_IDENTICAL_FRAME_LIMIT) {
-            onRepeatedFrames(performance.now() - identicalFrameStartedAt);
-          }
-          continue;
-        }
-        previousFrame = frame;
-        identicalFrameCount = 1;
-        identicalFrameStartedAt = undefined;
+        logger.silly(`[RTSP] Frame received: ${frame.length} bytes`);
         onFrame(frame);
       }
     }

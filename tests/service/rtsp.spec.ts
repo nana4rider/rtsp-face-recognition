@@ -17,6 +17,7 @@ vi.mock("node:child_process", () => ({ spawn: vi.fn() }));
 vi.mock("@/logger", () => ({
   default: {
     debug: vi.fn(),
+    silly: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),
     error: vi.fn(),
@@ -111,7 +112,6 @@ describe("startFaceRecognition (RTSP)", () => {
     writableEnv.RECOGNITION_TIMEOUT = 10_000;
     writableEnv.RECOGNITION_COOLDOWN = 0;
     writableEnv.RTSP_FRAME_INTERVAL = 1;
-    writableEnv.RTSP_IDENTICAL_FRAME_LIMIT = 100;
     writableEnv.RECOGNITION_RETRY_INTERVAL = 1;
     writableEnv.RECOGNITION_FACE_COUNT = 1;
     writableEnv.RECOGNITION_MAX_RETRIES = 2;
@@ -155,6 +155,8 @@ describe("startFaceRecognition (RTSP)", () => {
         env.RTSP_URL,
         "-q:v",
         env.FFMPEG_JPEG_QUALITY.toString(),
+        "-fps_mode",
+        "passthrough",
       ]),
       { stdio: ["ignore", "pipe", "pipe"] },
     );
@@ -265,25 +267,6 @@ describe("startFaceRecognition (RTSP)", () => {
     expect(detectFace).toHaveBeenCalledWith(jpeg("A"));
   });
 
-  test("同一フレームが設定枚数連続したらFFmpegを再起動する", async () => {
-    vi.useFakeTimers();
-    writableEnv.RTSP_IDENTICAL_FRAME_LIMIT = 3;
-    const frame = jpeg("frozen");
-    child.stdout.write(Buffer.concat([frame, frame, frame, frame, frame]));
-    await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith("SIGKILL"));
-    await Promise.resolve();
-
-    expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /^\[RTSP\] Received 3 identical frames in \d+ms; restarting FFmpeg$/,
-      ),
-    );
-    expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL");
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(spawnMock).toHaveBeenCalledTimes(2);
-  });
-
   test("古いFFmpegのフレームと停止後のフレームを無視する", async () => {
     vi.useFakeTimers();
     const oldChild = child;
@@ -291,19 +274,22 @@ describe("startFaceRecognition (RTSP)", () => {
     spawnMock.mockReturnValueOnce(replacement as never);
     oldChild.emit("close", 1 as never);
     await vi.advanceTimersByTimeAsync(2_000);
-    writableEnv.RTSP_IDENTICAL_FRAME_LIMIT = 3;
-    const frame = jpeg("stale");
-    oldChild.stdout.write(Buffer.concat([frame, frame, frame]));
+    vi.mocked(recognizeFace).mockResolvedValue({
+      status: "matched",
+      userId: "fresh-person",
+      similarity: 98,
+    });
+    const recognition = startFaceRecognition();
+    oldChild.stdout.write(jpeg("stale"));
     await vi.advanceTimersByTimeAsync(0);
-    expect(logger.warn).not.toHaveBeenCalledWith(
-      expect.stringMatching(
-        /^\[RTSP\] Received 3 identical frames in \d+ms; restarting FFmpeg$/,
-      ),
-    );
+    replacement.stdout.write(jpeg("fresh"));
+    await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
+    await recognition;
+    expect(detectFace).toHaveBeenCalledExactlyOnceWith(jpeg("fresh"));
 
     replacement.kill.mockImplementation(() => true);
     const stopping = stopStream();
-    replacement.stdout.write(Buffer.concat([frame, frame, frame]));
+    replacement.stdout.write(jpeg("after-stop"));
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(2_000);
     await stopping;

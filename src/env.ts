@@ -91,12 +91,6 @@ const env = cleanEnv(process.env, {
     default: 100,
     testDefault: 1,
   }),
-  RTSP_IDENTICAL_FRAME_LIMIT: num({
-    desc: "同一フレームが連続した場合にRTSPを再接続するまでの枚数",
-    // NOTE: 値が小さすぎると、起動時の初期フレーム取得で再接続が発生してしまうため、デフォルト値は大きめに設定すること
-    default: 200,
-    testDefault: 100,
-  }),
   RECOGNITION_RETRY_INTERVAL: num({
     desc: "顔認識に失敗した後、次の試行までの最小間隔",
     default: 1000,
