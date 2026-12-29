@@ -90,7 +90,6 @@ async function monitorMotion(signal: AbortSignal): Promise<void> {
 
     if (signal.aborted) return;
     if (previousPixels && hasMotion(previousPixels, pixels)) {
-      logger.info("[Motion] Detected");
       previousPixels = undefined;
       void triggerWebhook({ type: "motion" });
       const recognition = startFaceRecognition();

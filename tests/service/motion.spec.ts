@@ -1,9 +1,20 @@
 import env from "@/env";
-import { decodeMotionFrame, hasMotion } from "@/service/motion";
+import logger from "@/logger";
+import {
+  decodeMotionFrame,
+  getChangedPixelPercent,
+  hasMotion,
+} from "@/service/motion";
 import sharp from "sharp";
 import type { Writable } from "type-fest";
 
 const writableEnv: Writable<typeof env> = env;
+
+vi.mock("@/logger", () => ({
+  default: {
+    info: vi.fn(),
+  },
+}));
 
 function frame(width: number, height: number, value = 0) {
   return {
@@ -16,6 +27,7 @@ function frame(width: number, height: number, value = 0) {
 
 describe("motion detection", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     writableEnv.MOTION_SAMPLE_INTERVAL = 4;
     writableEnv.MOTION_PIXEL_DIFF_THRESHOLD = 40;
     writableEnv.MOTION_CHANGED_PIXEL_PERCENT = 1;
@@ -40,7 +52,7 @@ describe("motion detection", () => {
   });
 
   test("does not detect identical frames", () => {
-    expect(hasMotion(frame(40, 40), frame(40, 40))).toBe(false);
+    expect(getChangedPixelPercent(frame(40, 40), frame(40, 40))).toBe(0);
   });
 
   test("requires the changed sample percentage to be strictly above the limit", () => {
@@ -48,7 +60,9 @@ describe("motion detection", () => {
     const current = frame(40, 40);
     current.data[0] = 41;
 
+    expect(getChangedPixelPercent(previous, current)).toBe(1);
     expect(hasMotion(previous, current)).toBe(false);
+    expect(logger.info).not.toHaveBeenCalled();
   });
 
   test("detects motion when changed samples exceed the limit", () => {
@@ -57,7 +71,9 @@ describe("motion detection", () => {
     current.data[0] = 41;
     current.data[(4 * 40 + 4) * 3] = 41;
 
+    expect(getChangedPixelPercent(previous, current)).toBe(2);
     expect(hasMotion(previous, current)).toBe(true);
+    expect(logger.info).toHaveBeenCalledWith("[Motion] Detected: 2.00%");
   });
 
   test.each([
@@ -65,7 +81,7 @@ describe("motion detection", () => {
     ["height", frame(40, 44)],
     ["channels", { ...frame(40, 40), channels: 4 }],
   ])("ignores frames with different %s", (_name, current) => {
-    expect(hasMotion(frame(40, 40), current)).toBe(false);
+    expect(getChangedPixelPercent(frame(40, 40), current)).toBe(0);
   });
 
   test("clamps a zero sample interval to one pixel", () => {
@@ -75,6 +91,6 @@ describe("motion detection", () => {
     current.data[0] = 41;
     writableEnv.MOTION_CHANGED_PIXEL_PERCENT = 0;
 
-    expect(hasMotion(previous, current)).toBe(true);
+    expect(getChangedPixelPercent(previous, current)).toBe(100);
   });
 });

@@ -1,4 +1,5 @@
 import env from "@/env";
+import logger from "@/logger";
 import sharp from "sharp";
 
 export interface MotionFrame {
@@ -23,13 +24,16 @@ export async function decodeMotionFrame(
   };
 }
 
-export function hasMotion(previous: MotionFrame, current: MotionFrame) {
+export function getChangedPixelPercent(
+  previous: MotionFrame,
+  current: MotionFrame,
+) {
   if (
     previous.width !== current.width ||
     previous.height !== current.height ||
     previous.channels !== current.channels
   ) {
-    return false;
+    return 0;
   }
 
   const sampleInterval = Math.max(1, Math.floor(env.MOTION_SAMPLE_INTERVAL));
@@ -54,7 +58,13 @@ export function hasMotion(previous: MotionFrame, current: MotionFrame) {
     }
   }
 
-  return (
-    (changedPixelCount / sampleCount) * 100 > env.MOTION_CHANGED_PIXEL_PERCENT
-  );
+  return (changedPixelCount / sampleCount) * 100;
+}
+
+export function hasMotion(previous: MotionFrame, current: MotionFrame) {
+  const changedPixelPercent = getChangedPixelPercent(previous, current);
+  if (changedPixelPercent <= env.MOTION_CHANGED_PIXEL_PERCENT) return false;
+
+  logger.info(`[Motion] Detected: ${changedPixelPercent.toFixed(2)}%`);
+  return true;
 }

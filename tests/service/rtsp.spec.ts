@@ -207,7 +207,6 @@ describe("startFaceRecognition (RTSP)", () => {
     sendFrame("movement");
     await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(3));
     await vi.waitFor(() => expect(compare).toHaveBeenCalledTimes(2));
-    expect(logger.info).toHaveBeenCalledWith("[Motion] Detected");
     await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     await vi.waitFor(() =>
       expect(triggerWebhook).toHaveBeenCalledWith(
@@ -215,7 +214,6 @@ describe("startFaceRecognition (RTSP)", () => {
       ),
     );
 
-    expect(logger.info).toHaveBeenCalledWith("[Motion] Detected");
     expect(triggerWebhook).toHaveBeenCalledWith({ type: "motion" });
     decode.mockRestore();
     compare.mockRestore();
