@@ -1,4 +1,5 @@
 import env from "@/env";
+import logger from "@/logger";
 import triggerWebhook from "@/service/webhook";
 
 const mockFetchResponse = vi.fn<() => Response>();
@@ -9,40 +10,60 @@ vi.stubGlobal(
   }),
 );
 
-describe("triggerWebhook", () => {
-  test("ok: true の場合、正常に完了する", async () => {
-    const mockPayload = { key: "value" };
+vi.mock("@/logger", () => ({
+  default: {
+    warn: vi.fn(),
+  },
+}));
 
+describe("triggerWebhook", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test("sends a JSON payload and resolves on success", async () => {
+    const payload = { key: "value" };
     mockFetchResponse.mockReturnValueOnce({
       ok: true,
       status: 200,
-      text: () => Promise.resolve(""),
     } as Response);
 
-    const actual = triggerWebhook(mockPayload);
-
-    await expect(actual).resolves.toBeUndefined();
+    await expect(triggerWebhook(payload)).resolves.toBeUndefined();
 
     expect(fetch).toHaveBeenCalledExactlyOnceWith(env.WEBHOOK, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(mockPayload),
+      body: JSON.stringify(payload),
     });
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  test("ok: false の場合、例外を投げる", async () => {
-    const mockPayload = { key: "value" };
-
+  test("logs a non-success HTTP response and resolves", async () => {
     mockFetchResponse.mockReturnValueOnce({
       ok: false,
-      status: 500,
-      text: () => Promise.resolve("Error Message"),
+      status: 503,
+      text: () => Promise.resolve("Service Unavailable"),
     } as Response);
 
-    const actual = triggerWebhook(mockPayload);
+    await expect(triggerWebhook({ key: "value" })).resolves.toBeUndefined();
 
-    await expect(actual).rejects.toThrow("Error Message");
+    expect(logger.warn).toHaveBeenCalledWith(
+      "[Webhook] Request failed:",
+      new Error("HTTP 503: Service Unavailable"),
+    );
+  });
+
+  test("logs a network error and resolves", async () => {
+    const error = new Error("network unavailable");
+    vi.mocked(fetch).mockRejectedValueOnce(error);
+
+    await expect(triggerWebhook({ key: "value" })).resolves.toBeUndefined();
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      "[Webhook] Request failed:",
+      error,
+    );
   });
 });

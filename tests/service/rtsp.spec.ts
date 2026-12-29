@@ -216,6 +216,7 @@ describe("startFaceRecognition (RTSP)", () => {
     );
 
     expect(logger.info).toHaveBeenCalledWith("[Motion] Detected");
+    expect(triggerWebhook).toHaveBeenCalledWith({ type: "motion" });
     decode.mockRestore();
     compare.mockRestore();
   });
