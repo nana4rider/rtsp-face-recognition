@@ -1,91 +1,100 @@
 import logger from "@/logger";
-import initializeHttpServer, { route } from "@/service/http";
-import { startFaceRecognition } from "@/service/rtsp";
-import type { FastifyInstance } from "fastify";
-import fastify from "fastify";
+import initializeHttpServer from "@/service/http";
+import type {
+  IncomingMessage,
+  RequestListener,
+  ServerResponse,
+} from "node:http";
 
-vi.mock("@/service/rtsp", () => ({
-  startFaceRecognition: vi.fn(),
+const httpMock = vi.hoisted(() => ({
+  handler: undefined as
+    ((request: IncomingMessage, response: ServerResponse) => void) | undefined,
+  onError: undefined as ((error: Error) => void) | undefined,
+  listen: vi.fn<(port: number, host: string, callback: () => void) => void>(),
+  off: vi.fn<(event: string, callback: (error: Error) => void) => void>(),
+  once: vi.fn<(event: string, callback: (error: Error) => void) => void>(),
+}));
+
+vi.mock("node:http", () => ({
+  createServer: vi.fn((handler: RequestListener) => {
+    httpMock.handler = handler;
+    return {
+      listen: httpMock.listen,
+      off: httpMock.off,
+      once: httpMock.once,
+    };
+  }),
 }));
 
 vi.mock("@/logger", () => ({
   default: {
     info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
   },
 }));
 
 describe("initializeHttpServer", () => {
-  let server: FastifyInstance;
-
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.clearAllMocks();
-    server = await initializeHttpServer();
-  });
-
-  afterEach(async () => {
-    await server.close();
-  });
-
-  test("route()が正常終了すること", () => {
-    const server = fastify();
-    const actual = () => route(server);
-
-    expect(actual).not.toThrow();
-  });
-
-  test("/health エンドポイントでヘルスステータスが返されること", async () => {
-    const response = await server.inject({
-      method: "GET",
-      url: "/health",
+    httpMock.handler = undefined;
+    httpMock.onError = undefined;
+    httpMock.once.mockImplementation((_event, callback) => {
+      httpMock.onError = callback;
     });
+    httpMock.listen.mockImplementation((_port, _host, callback) => {
+      callback();
+    });
+  });
 
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({
+  test("serves the health status and logs the listen port", async () => {
+    await initializeHttpServer();
+    const response = {
+      writeHead: vi.fn(),
+      end: vi.fn(),
+    };
+
+    httpMock.handler?.(
+      { method: "GET", url: "/health" } as IncomingMessage,
+      response as unknown as ServerResponse,
+    );
+
+    expect(response.writeHead).toHaveBeenCalledWith(200, {
+      "Content-Type": "application/json",
+    });
+    expect(JSON.parse(response.end.mock.calls[0][0] as string)).toMatchObject({
       status: "ok",
       uptime: expect.any(Number) as number,
       timestamp: expect.any(Number) as number,
     });
-  });
-
-  test("POST /trigger エンドポイントで顔認識を開始して202を返す", async () => {
-    vi.mocked(startFaceRecognition).mockResolvedValueOnce(undefined);
-    const response = await server.inject({
-      method: "POST",
-      url: "/trigger",
-    });
-
-    expect(response.statusCode).toBe(202);
-    expect(response.json()).toEqual({ status: "accepted" });
-    expect(startFaceRecognition).toHaveBeenCalledExactlyOnceWith();
-  });
-
-  test("POST /trigger エンドポイントでエラーが発生しても202を返す", async () => {
-    vi.mocked(startFaceRecognition).mockRejectedValueOnce(
-      new Error("Test error"),
-    );
-    const response = await server.inject({
-      method: "POST",
-      url: "/trigger",
-    });
-
-    expect(response.statusCode).toBe(202);
-    expect(response.json()).toEqual({ status: "accepted" });
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining("[RTSP] Face recognition failed:"),
-      expect.any(Error),
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.stringContaining("[HTTP] listen port:"),
     );
   });
 
-  test("POST /trigger エンドポイントで認識処理を受け付けられない場合、429を返す", async () => {
-    vi.mocked(startFaceRecognition).mockReturnValueOnce(undefined);
-    const response = await server.inject({
-      method: "POST",
-      url: "/trigger",
-    });
+  test.each([
+    ["unknown path", "GET", "/other"],
+    ["unsupported method", "POST", "/health"],
+  ])("returns 404 for %s", async (_name, method, url) => {
+    await initializeHttpServer();
+    const response = {
+      writeHead: vi.fn(),
+      end: vi.fn(),
+    };
 
-    expect(response.statusCode).toBe(429);
-    expect(response.json()).toEqual({ status: "rejected" });
+    httpMock.handler?.(
+      { method, url } as IncomingMessage,
+      response as unknown as ServerResponse,
+    );
+
+    expect(response.writeHead).toHaveBeenCalledWith(404, {
+      "Content-Type": "text/plain; charset=utf-8",
+    });
+    expect(response.end).toHaveBeenCalledWith("Not Found");
+  });
+
+  test("rejects when listening fails", async () => {
+    const error = new Error("listen failed");
+    httpMock.listen.mockImplementation(() => httpMock.onError?.(error));
+
+    await expect(initializeHttpServer()).rejects.toThrow("listen failed");
   });
 });

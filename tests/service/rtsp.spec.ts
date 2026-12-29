@@ -2,6 +2,7 @@ import env from "@/env";
 import logger from "@/logger";
 import detectFace from "@/service/face/detect";
 import recognizeFace from "@/service/face/recognize";
+import * as motionService from "@/service/motion";
 import { startFaceRecognition, startStream, stopStream } from "@/service/rtsp";
 import triggerWebhook from "@/service/webhook";
 import * as imageUtil from "@/util/imageUtil";
@@ -115,6 +116,10 @@ describe("startFaceRecognition (RTSP)", () => {
     writableEnv.RECOGNITION_RETRY_INTERVAL = 1;
     writableEnv.RECOGNITION_FACE_COUNT = 1;
     writableEnv.RECOGNITION_MAX_RETRIES = 2;
+    writableEnv.MOTION_CHECK_INTERVAL = 1;
+    writableEnv.MOTION_SAMPLE_INTERVAL = 4;
+    writableEnv.MOTION_PIXEL_DIFF_THRESHOLD = 40;
+    writableEnv.MOTION_CHANGED_PIXEL_PERCENT = 1;
     child = new FakeChild();
     spawnMock.mockReturnValue(child as never);
     vi.mocked(logger.isDebugEnabled).mockReturnValue(false);
@@ -172,6 +177,135 @@ describe("startFaceRecognition (RTSP)", () => {
       retryCount: 0,
     });
     expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  test("モーション検知で顔認識を開始する", async () => {
+    const pixels = {
+      data: Buffer.alloc(12),
+      width: 2,
+      height: 2,
+      channels: 3,
+    };
+    const decode = vi
+      .spyOn(motionService, "decodeMotionFrame")
+      .mockResolvedValue(pixels);
+    const compare = vi
+      .spyOn(motionService, "hasMotion")
+      .mockReturnValueOnce(false)
+      .mockReturnValue(true);
+    vi.mocked(recognizeFace).mockResolvedValue({
+      status: "matched",
+      userId: "motion-person",
+      similarity: 98,
+    });
+
+    sendFrame("baseline");
+    await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+    sendFrame("small-change");
+    await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(compare).toHaveBeenCalledOnce());
+    sendFrame("movement");
+    await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(compare).toHaveBeenCalledTimes(2));
+    expect(logger.info).toHaveBeenCalledWith("[Motion] Detected");
+    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(triggerWebhook).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "recognition" }),
+      ),
+    );
+
+    expect(logger.info).toHaveBeenCalledWith("[Motion] Detected");
+    decode.mockRestore();
+    compare.mockRestore();
+  });
+
+  test("モーション検知処理中に停止した場合、処理結果を破棄する", async () => {
+    const decoding =
+      deferred<Awaited<ReturnType<typeof motionService.decodeMotionFrame>>>();
+    const decode = vi
+      .spyOn(motionService, "decodeMotionFrame")
+      .mockReturnValue(decoding.promise);
+    const compare = vi.spyOn(motionService, "hasMotion");
+    sendFrame("pending-motion");
+    await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+
+    await stopStream();
+    decoding.resolve({
+      data: Buffer.alloc(12),
+      width: 2,
+      height: 2,
+      channels: 3,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(compare).not.toHaveBeenCalled();
+    decode.mockRestore();
+    compare.mockRestore();
+  });
+
+  test("モーション比較でエラーが発生した場合に記録する", async () => {
+    const pixels = {
+      data: Buffer.alloc(12),
+      width: 2,
+      height: 2,
+      channels: 3,
+    };
+    const decode = vi
+      .spyOn(motionService, "decodeMotionFrame")
+      .mockResolvedValue(pixels);
+    const compare = vi
+      .spyOn(motionService, "hasMotion")
+      .mockImplementation(() => {
+        throw new Error("compare failed");
+      });
+
+    sendFrame("baseline");
+    await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+    sendFrame("movement");
+    await vi.waitFor(() =>
+      expect(logger.error).toHaveBeenCalledWith(
+        "[Motion] Detection failed:",
+        expect.any(Error),
+      ),
+    );
+
+    expect(compare).toHaveBeenCalledOnce();
+    decode.mockRestore();
+    compare.mockRestore();
+  });
+
+  test("モーション起動した顔認識のエラーを記録する", async () => {
+    const pixels = {
+      data: Buffer.alloc(12),
+      width: 2,
+      height: 2,
+      channels: 3,
+    };
+    const decode = vi
+      .spyOn(motionService, "decodeMotionFrame")
+      .mockResolvedValue(pixels);
+    const compare = vi
+      .spyOn(motionService, "hasMotion")
+      .mockReturnValueOnce(false)
+      .mockReturnValue(true);
+    vi.mocked(logger.isDebugEnabled).mockReturnValue(true);
+    vi.mocked(mkdir).mockRejectedValueOnce(new Error("snapshot unavailable"));
+
+    sendFrame("baseline");
+    await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+    sendFrame("small-change");
+    await vi.waitFor(() => expect(compare).toHaveBeenCalledOnce());
+    sendFrame("movement");
+    await vi.waitFor(() =>
+      expect(logger.error).toHaveBeenCalledWith(
+        "[RTSP] Face recognition failed:",
+        expect.any(Error),
+      ),
+    );
+
+    decode.mockRestore();
+    compare.mockRestore();
   });
 
   test("設定された範囲で映像をcropしてFFmpegを起動する", async () => {
