@@ -4,7 +4,7 @@ import {
   decodeMotionFrame,
   getChangedPixelPercent,
   hasMotion,
-} from "@/service/motion";
+} from "@/service/rtsp/motion";
 import sharp from "sharp";
 import type { Writable } from "type-fest";
 

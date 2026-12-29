@@ -2,7 +2,7 @@ import env from "@/env";
 import logger from "@/logger";
 import detectFace from "@/service/face/detect";
 import recognizeFace from "@/service/face/recognize";
-import * as motionService from "@/service/motion";
+import * as motionService from "@/service/rtsp/motion";
 import { startFaceRecognition, startStream, stopStream } from "@/service/rtsp";
 import triggerWebhook from "@/service/webhook";
 import * as imageUtil from "@/util/imageUtil";
