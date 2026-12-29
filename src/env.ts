@@ -108,8 +108,12 @@ const env = cleanEnv(process.env, {
     default: 1,
   }),
   RECOGNITION_RETRY_INTERVAL: num({
-    desc: "顔認識に失敗した後、次の試行までの最小間隔",
-    default: 1000,
+    desc: "顔認識の初回リトライまでの最小間隔(ms)",
+    default: 500,
+  }),
+  RECOGNITION_RETRY_INTERVAL_STEP: num({
+    desc: "顔認識のリトライごとに増やす待機時間(ms)",
+    default: 300,
     testDefault: 1,
   }),
   RECOGNITION_FACE_COUNT: num({

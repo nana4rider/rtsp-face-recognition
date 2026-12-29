@@ -10,6 +10,13 @@ import dayjs from "dayjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+export function getRecognitionRetryInterval(attemptIndex: number): number {
+  return (
+    env.RECOGNITION_RETRY_INTERVAL +
+    env.RECOGNITION_RETRY_INTERVAL_STEP * attemptIndex
+  );
+}
+
 export default async function recognizeFromStream(
   getLatestFrame: () => Buffer | undefined,
 ) {
@@ -71,7 +78,7 @@ async function processFrames(
     }
 
     const recognitionInterval = waitForInterval(
-      env.RECOGNITION_RETRY_INTERVAL,
+      getRecognitionRetryInterval(retryCount),
       signal,
     );
     const composite = await composeImages(faceImageBuffers);

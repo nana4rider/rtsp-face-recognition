@@ -114,6 +114,7 @@ describe("startFaceRecognition (RTSP)", () => {
     writableEnv.RECOGNITION_COOLDOWN = 0;
     writableEnv.RTSP_FRAME_INTERVAL = 1;
     writableEnv.RECOGNITION_RETRY_INTERVAL = 1;
+    writableEnv.RECOGNITION_RETRY_INTERVAL_STEP = 1;
     writableEnv.RECOGNITION_FACE_COUNT = 1;
     writableEnv.RECOGNITION_MAX_RETRIES = 2;
     writableEnv.MOTION_CHECK_INTERVAL = 1;

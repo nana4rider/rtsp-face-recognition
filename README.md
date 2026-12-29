@@ -41,15 +41,17 @@ graph TD
 
 主な設定:
 
-| 環境変数                       | 説明                                     |
-| ------------------------------ | ---------------------------------------- |
-| `PORT`                         | ヘルスチェックHTTPサーバーのポート       |
-| `MOTION_CHECK_INTERVAL`        | 動体検知の確認間隔                       |
-| `MOTION_SAMPLE_INTERVAL`       | 比較する画素の縦横間隔                   |
-| `MOTION_PIXEL_DIFF_THRESHOLD`  | 変化画素とみなすRGBチャンネル差          |
-| `MOTION_CHANGED_PIXEL_PERCENT` | 検知に必要な変化画素の割合               |
-| `RECOGNITION_TIMEOUT`          | 顔認識処理の最大時間                     |
-| `RECOGNITION_COOLDOWN`         | 認識開始から次の認識を許可するまでの時間 |
+| 環境変数                          | 説明                                     |
+| --------------------------------- | ---------------------------------------- |
+| `PORT`                            | ヘルスチェックHTTPサーバーのポート       |
+| `MOTION_CHECK_INTERVAL`           | 動体検知の確認間隔                       |
+| `MOTION_SAMPLE_INTERVAL`          | 比較する画素の縦横間隔                   |
+| `MOTION_PIXEL_DIFF_THRESHOLD`     | 変化画素とみなすRGBチャンネル差          |
+| `MOTION_CHANGED_PIXEL_PERCENT`    | 検知に必要な変化画素の割合               |
+| `RECOGNITION_TIMEOUT`             | 顔認識処理の最大時間                     |
+| `RECOGNITION_COOLDOWN`            | 認識開始から次の認識を許可するまでの時間 |
+| `RECOGNITION_RETRY_INTERVAL`      | 初回の認識リトライまでの待機時間         |
+| `RECOGNITION_RETRY_INTERVAL_STEP` | リトライごとに増やす待機時間             |
 
 必要な環境変数の一覧は[こちら](src/env.ts)をご確認ください。
 
