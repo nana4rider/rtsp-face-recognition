@@ -9,9 +9,6 @@ pre-commit:
     prettier-other:
       glob: "*.{js,json,md,yml,yaml}"
       run: npx prettier --check {staged_files}
-    openapi:
-      run: npm run openapi && git add docs/
-
 pre-push:
   commands:
     type-check:

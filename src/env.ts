@@ -91,6 +91,22 @@ const env = cleanEnv(process.env, {
     default: 100,
     testDefault: 1,
   }),
+  MOTION_CHECK_INTERVAL: num({
+    desc: "モーション検知の確認間隔(ms)",
+    default: 200,
+  }),
+  MOTION_SAMPLE_INTERVAL: num({
+    desc: "モーション検知で比較する画素の間隔",
+    default: 4,
+  }),
+  MOTION_PIXEL_DIFF_THRESHOLD: num({
+    desc: "変化画素とみなすRGBチャンネル差",
+    default: 40,
+  }),
+  MOTION_CHANGED_PIXEL_PERCENT: num({
+    desc: "モーション検知に必要な変化画素の割合(%)",
+    default: 1,
+  }),
   RECOGNITION_RETRY_INTERVAL: num({
     desc: "顔認識に失敗した後、次の試行までの最小間隔",
     default: 1000,

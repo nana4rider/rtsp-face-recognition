@@ -3,6 +3,7 @@ import logger from "@/logger";
 import detectFace from "@/service/face/detect";
 import type { RecognizeResult } from "@/service/face/recognize";
 import recognizeFace from "@/service/face/recognize";
+import { decodeMotionFrame, hasMotion } from "@/service/motion";
 import triggerWebhook from "@/service/webhook";
 import { composeImages, createJpegFrameParser } from "@/util/imageUtil";
 import dayjs from "dayjs";
@@ -14,37 +15,108 @@ let activeRecognition: Promise<void> | undefined;
 let lastRecognitionStartedAt: number | undefined;
 let stream: PersistentRtspStream | undefined;
 let latestFrame: Buffer | undefined;
+let motionController: AbortController | undefined;
 
 export function startStream(): void {
   if (stream) return;
   latestFrame = undefined;
   stream = new PersistentRtspStream();
   stream.start();
+  motionController = new AbortController();
+  void monitorMotion(motionController.signal).catch((err: unknown) => {
+    logger.error("[Motion] Detection failed:", err);
+  });
 }
 
 export async function stopStream(): Promise<void> {
   const current = stream;
   stream = undefined;
   latestFrame = undefined;
+  motionController?.abort();
+  motionController = undefined;
   if (current) await current.stop();
 }
 
 export function startFaceRecognition(): Promise<void> | undefined {
+  if (!canStartFaceRecognition()) return undefined;
   const now = Date.now();
-  if (
-    activeRecognition ||
-    (env.RECOGNITION_COOLDOWN > 0 &&
-      lastRecognitionStartedAt !== undefined &&
-      now - lastRecognitionStartedAt < env.RECOGNITION_COOLDOWN)
-  ) {
-    return undefined;
-  }
   lastRecognitionStartedAt = now;
   logger.info("[RTSP] Recognition started");
   activeRecognition = recognizeFromStream().finally(() => {
     activeRecognition = undefined;
   });
   return activeRecognition;
+}
+
+function canStartFaceRecognition(): boolean {
+  return (
+    !activeRecognition &&
+    (env.RECOGNITION_COOLDOWN <= 0 ||
+      lastRecognitionStartedAt === undefined ||
+      Date.now() - lastRecognitionStartedAt >= env.RECOGNITION_COOLDOWN)
+  );
+}
+
+async function monitorMotion(signal: AbortSignal): Promise<void> {
+  let previousPixels: Awaited<ReturnType<typeof decodeMotionFrame>> | undefined;
+  let previousFrame: Buffer | undefined;
+
+  while (!signal.aborted) {
+    const interval = waitForInterval(env.MOTION_CHECK_INTERVAL, signal);
+
+    if (!canStartFaceRecognition()) {
+      previousPixels = undefined;
+      previousFrame = undefined;
+      await interval;
+      continue;
+    }
+
+    const frame = latestFrame;
+    if (!frame || frame === previousFrame) {
+      await interval;
+      continue;
+    }
+    previousFrame = frame;
+
+    let pixels: Awaited<ReturnType<typeof decodeMotionFrame>>;
+    try {
+      pixels = await decodeMotionFrame(frame);
+    } catch (err) {
+      logger.warn("[Motion] Failed to decode frame:", err);
+      previousPixels = undefined;
+      await interval;
+      continue;
+    }
+
+    if (signal.aborted) return;
+    if (previousPixels && hasMotion(previousPixels, pixels)) {
+      logger.info("[Motion] Detected");
+      previousPixels = undefined;
+      const recognition = startFaceRecognition();
+      void recognition?.catch((err: unknown) => {
+        logger.error("[RTSP] Face recognition failed:", err);
+      });
+      await interval;
+      continue;
+    }
+
+    previousPixels = pixels;
+    await interval;
+  }
+}
+
+function waitForInterval(milliseconds: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, milliseconds);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 async function recognizeFromStream() {

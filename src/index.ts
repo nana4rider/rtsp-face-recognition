@@ -1,6 +1,7 @@
 import logger from "@/logger";
 import initializeHttpServer from "@/service/http";
 import * as rtsp from "@/service/rtsp";
+import { promisify } from "node:util";
 
 async function main() {
   rtsp.startStream();
@@ -8,7 +9,7 @@ async function main() {
 
   const handleShutdown = async () => {
     logger.info("shutdown");
-    await http.close();
+    await promisify(http.close.bind(http))();
     await rtsp.stopStream();
     process.exit(0);
   };
