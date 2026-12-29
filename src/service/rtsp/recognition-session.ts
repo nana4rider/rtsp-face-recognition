@@ -25,7 +25,7 @@ export default async function recognizeFromStream(
   const timeout = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, env.RECOGNITION_TIMEOUT);
+  }, env.RECOGNITION_WINDOW);
   try {
     await processFrames(getLatestFrame, controller.signal);
   } catch (err) {
@@ -45,6 +45,7 @@ async function processFrames(
   const startedAt = performance.now();
   const faceImageBuffers: Buffer[] = [];
   let retryCount = 0;
+  let recognitionAttemptCount = 0;
   let detectWebhookSent = false;
   let previousFrame: Buffer | undefined;
 
@@ -78,9 +79,10 @@ async function processFrames(
     }
 
     const recognitionInterval = waitForInterval(
-      getRecognitionRetryInterval(retryCount),
+      getRecognitionRetryInterval(recognitionAttemptCount),
       signal,
     );
+    recognitionAttemptCount++;
     const composite = await composeImages(faceImageBuffers);
     let result: RecognizeResult | undefined;
     try {
@@ -117,7 +119,7 @@ interface DebugSnapshot {
 }
 
 async function createDebugSnapshot(): Promise<DebugSnapshot | undefined> {
-  if (!logger.isDebugEnabled()) return undefined;
+  if (!env.DEBUG_SNAPSHOT_ENABLED) return undefined;
 
   const dir = path.join("snapshot", dayjs().format("YYYYMMDD_HHmmss"));
   await mkdir(dir, { recursive: true });

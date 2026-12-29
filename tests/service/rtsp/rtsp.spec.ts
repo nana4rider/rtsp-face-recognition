@@ -100,6 +100,14 @@ function settleRecognition() {
   return { recognition };
 }
 
+function waitFor(assertion: () => void | Promise<void>) {
+  return vi.waitFor(assertion, { interval: 1 });
+}
+
+function flushEventLoop() {
+  return new Promise<void>((resolve) => setImmediate(resolve));
+}
+
 describe("startFaceRecognition (RTSP)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -110,13 +118,13 @@ describe("startFaceRecognition (RTSP)", () => {
     writableEnv.RTSP_CROP_END_X = undefined;
     writableEnv.RTSP_CROP_END_Y = undefined;
     writableEnv.FFMPEG_JPEG_QUALITY = 1;
-    writableEnv.RECOGNITION_TIMEOUT = 10_000;
-    writableEnv.RECOGNITION_COOLDOWN = 0;
+    writableEnv.RECOGNITION_WINDOW = 10_000;
     writableEnv.RTSP_FRAME_INTERVAL = 1;
     writableEnv.RECOGNITION_RETRY_INTERVAL = 1;
     writableEnv.RECOGNITION_RETRY_INTERVAL_STEP = 1;
     writableEnv.RECOGNITION_FACE_COUNT = 1;
     writableEnv.RECOGNITION_MAX_RETRIES = 2;
+    writableEnv.DEBUG_SNAPSHOT_ENABLED = false;
     writableEnv.MOTION_CHECK_INTERVAL = 1;
     writableEnv.MOTION_SAMPLE_INTERVAL = 4;
     writableEnv.MOTION_PIXEL_DIFF_THRESHOLD = 40;
@@ -151,7 +159,7 @@ describe("startFaceRecognition (RTSP)", () => {
 
     const { recognition } = settleRecognition();
     sendFrame("image-1");
-    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
+    await waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     await recognition;
 
     expect(spawnMock).toHaveBeenCalledWith(
@@ -201,15 +209,15 @@ describe("startFaceRecognition (RTSP)", () => {
     });
 
     sendFrame("baseline");
-    await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+    await waitFor(() => expect(decode).toHaveBeenCalledOnce());
     sendFrame("small-change");
-    await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(compare).toHaveBeenCalledOnce());
+    await waitFor(() => expect(decode).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(compare).toHaveBeenCalledOnce());
     sendFrame("movement");
-    await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(3));
-    await vi.waitFor(() => expect(compare).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
-    await vi.waitFor(() =>
+    await waitFor(() => expect(decode).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(compare).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
+    await waitFor(() =>
       expect(triggerWebhook).toHaveBeenCalledWith(
         expect.objectContaining({ type: "recognition" }),
       ),
@@ -228,7 +236,7 @@ describe("startFaceRecognition (RTSP)", () => {
       .mockReturnValue(decoding.promise);
     const compare = vi.spyOn(motionService, "hasMotion");
     sendFrame("pending-motion");
-    await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+    await waitFor(() => expect(decode).toHaveBeenCalledOnce());
 
     await stopStream();
     decoding.resolve({
@@ -261,9 +269,9 @@ describe("startFaceRecognition (RTSP)", () => {
       });
 
     sendFrame("baseline");
-    await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+    await waitFor(() => expect(decode).toHaveBeenCalledOnce());
     sendFrame("movement");
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(logger.error).toHaveBeenCalledWith(
         "[Motion] Detection failed:",
         expect.any(Error),
@@ -289,15 +297,16 @@ describe("startFaceRecognition (RTSP)", () => {
       .spyOn(motionService, "hasMotion")
       .mockReturnValueOnce(false)
       .mockReturnValue(true);
+    writableEnv.DEBUG_SNAPSHOT_ENABLED = true;
     vi.mocked(logger.isDebugEnabled).mockReturnValue(true);
     vi.mocked(mkdir).mockRejectedValueOnce(new Error("snapshot unavailable"));
 
     sendFrame("baseline");
-    await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+    await waitFor(() => expect(decode).toHaveBeenCalledOnce());
     sendFrame("small-change");
-    await vi.waitFor(() => expect(compare).toHaveBeenCalledOnce());
+    await waitFor(() => expect(compare).toHaveBeenCalledOnce());
     sendFrame("movement");
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(logger.error).toHaveBeenCalledWith(
         "[RTSP] Face recognition failed:",
         expect.any(Error),
@@ -338,20 +347,20 @@ describe("startFaceRecognition (RTSP)", () => {
   test("処理終了後もクールダウン中は受け付けず、期限後に受け付ける", async () => {
     vi.useFakeTimers();
     await vi.advanceTimersByTimeAsync(1_000);
-    writableEnv.RECOGNITION_COOLDOWN = 1_000;
+    writableEnv.RECOGNITION_WINDOW = 1_000;
     writableEnv.RECOGNITION_MAX_RETRIES = 0;
     sendFrame("image");
     await vi.advanceTimersByTimeAsync(1);
 
     const recognition = startFaceRecognition();
     expect(recognition).toBeInstanceOf(Promise);
-    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
+    await waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     await recognition;
 
     expect(startFaceRecognition()).toBeUndefined();
 
     await vi.advanceTimersByTimeAsync(1_000);
-    writableEnv.RECOGNITION_TIMEOUT = 10;
+    writableEnv.RECOGNITION_WINDOW = 10;
     const nextRecognition = startFaceRecognition();
     expect(nextRecognition).toBeInstanceOf(Promise);
     await vi.advanceTimersByTimeAsync(10);
@@ -371,12 +380,12 @@ describe("startFaceRecognition (RTSP)", () => {
 
     const { recognition } = settleRecognition();
     sendFrame("first");
-    await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
+    await waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
     sendFrame("stale");
     sendFrame("latest");
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await flushEventLoop();
     detection.resolve(undefined);
-    await vi.waitFor(() => expect(detectFace).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(detectFace).toHaveBeenCalledTimes(2));
     await recognition;
 
     expect(
@@ -392,11 +401,11 @@ describe("startFaceRecognition (RTSP)", () => {
     });
     const { recognition } = settleRecognition();
     child.stdout.write(Buffer.from([0x10, ...jpeg("A").subarray(0, 2)]));
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await flushEventLoop();
     child.stdout.write(jpeg("A").subarray(2, -1));
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await flushEventLoop();
     child.stdout.write(jpeg("A").subarray(-1));
-    await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
+    await waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
     await recognition;
     expect(detectFace).toHaveBeenCalledWith(jpeg("A"));
   });
@@ -417,7 +426,7 @@ describe("startFaceRecognition (RTSP)", () => {
     oldChild.stdout.write(jpeg("stale"));
     await vi.advanceTimersByTimeAsync(0);
     replacement.stdout.write(jpeg("fresh"));
-    await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
+    await waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
     await recognition;
     expect(detectFace).toHaveBeenCalledExactlyOnceWith(jpeg("fresh"));
 
@@ -523,7 +532,7 @@ describe("startFaceRecognition (RTSP)", () => {
 
   test("タイムアウト後の検出エラーは認識終了として扱う", async () => {
     vi.useFakeTimers();
-    writableEnv.RECOGNITION_TIMEOUT = 150;
+    writableEnv.RECOGNITION_WINDOW = 150;
     const detection = deferred<Buffer | undefined>();
     vi.mocked(detectFace).mockReturnValueOnce(detection.promise);
     const { recognition } = settleRecognition();
@@ -540,7 +549,7 @@ describe("startFaceRecognition (RTSP)", () => {
 
   test("フレーム待機中にタイムアウトしたら認識ループを抜ける", async () => {
     vi.useFakeTimers();
-    writableEnv.RECOGNITION_TIMEOUT = 50;
+    writableEnv.RECOGNITION_WINDOW = 50;
     const { recognition } = settleRecognition();
 
     await vi.advanceTimersByTimeAsync(100);
@@ -554,7 +563,7 @@ describe("startFaceRecognition (RTSP)", () => {
     sendFrame("before-trigger");
     await new Promise((resolve) => setImmediate(resolve));
     vi.useFakeTimers();
-    writableEnv.RECOGNITION_TIMEOUT = 50;
+    writableEnv.RECOGNITION_WINDOW = 50;
     writableEnv.RECOGNITION_MAX_RETRIES = 0;
     const { recognition } = settleRecognition();
 
@@ -566,6 +575,7 @@ describe("startFaceRecognition (RTSP)", () => {
 
   test("認識に失敗した場合、再試行後の一致結果を通知する", async () => {
     writableEnv.RECOGNITION_MAX_RETRIES = 1;
+    writableEnv.DEBUG_SNAPSHOT_ENABLED = true;
     const result = {
       status: "matched" as const,
       userId: "retry-person",
@@ -578,10 +588,10 @@ describe("startFaceRecognition (RTSP)", () => {
 
     const { recognition } = settleRecognition();
     sendFrame("first-attempt");
-    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
+    await waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     sendFrame("retry-attempt");
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(2));
+    await flushEventLoop();
+    await waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(2));
     await recognition;
 
     expect(logger.warn).toHaveBeenCalledWith(
@@ -618,13 +628,13 @@ describe("startFaceRecognition (RTSP)", () => {
 
     const { recognition } = settleRecognition();
     sendFrame("below-threshold");
-    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
+    await waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     sendFrame("not-found-retry");
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(2));
+    await flushEventLoop();
+    await waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(2));
     sendFrame("retry-limit");
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(3));
+    await flushEventLoop();
+    await waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(3));
     await recognition;
 
     expect(recognizeFace).toHaveBeenCalledTimes(3);
@@ -646,10 +656,10 @@ describe("startFaceRecognition (RTSP)", () => {
         similarity: 98,
       });
     sendFrame("attempt-1");
-    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(1));
     sendFrame("attempt-2");
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(2));
+    await flushEventLoop();
+    await waitFor(() => expect(recognizeFace).toHaveBeenCalledTimes(2));
     await recognition;
 
     expect(recognizeFace).toHaveBeenCalledTimes(2);
@@ -668,10 +678,10 @@ describe("startFaceRecognition (RTSP)", () => {
 
     const { recognition } = settleRecognition();
     sendFrame("one");
-    await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
+    await waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
     sendFrame("two");
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
+    await flushEventLoop();
+    await waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     await recognition;
 
     expect(imageUtil.composeImages).toHaveBeenCalledWith([
@@ -681,24 +691,28 @@ describe("startFaceRecognition (RTSP)", () => {
   });
 
   test("顔認識に必要な枚数が0の場合、フレームを処理しない", async () => {
+    vi.useFakeTimers();
     writableEnv.RECOGNITION_FACE_COUNT = 0;
-    writableEnv.RECOGNITION_TIMEOUT = 120;
+    writableEnv.RECOGNITION_WINDOW = 120;
     const { recognition } = settleRecognition();
     sendFrame("ignored");
-    await new Promise((resolve) => setTimeout(resolve, 140));
+    await vi.advanceTimersByTimeAsync(120);
     await recognition;
     expect(detectFace).not.toHaveBeenCalled();
   });
 
   test("顔が検出されない場合、認識処理を実行しない", async () => {
+    vi.useFakeTimers();
     writableEnv.RECOGNITION_MAX_RETRIES = 0;
+    writableEnv.DEBUG_SNAPSHOT_ENABLED = true;
     vi.mocked(logger.isDebugEnabled).mockReturnValue(true);
     vi.mocked(detectFace).mockResolvedValue(undefined);
-    writableEnv.RECOGNITION_TIMEOUT = 150;
+    writableEnv.RECOGNITION_WINDOW = 150;
     const { recognition } = settleRecognition();
     sendFrame("no-face");
-    await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
-    await new Promise((resolve) => setTimeout(resolve, 160));
+    await vi.advanceTimersByTimeAsync(1);
+    await waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(150);
     await recognition;
     expect(recognizeFace).not.toHaveBeenCalled();
     expect(triggerWebhook).not.toHaveBeenCalled();
@@ -706,13 +720,13 @@ describe("startFaceRecognition (RTSP)", () => {
 
   test("認識がタイムアウトしてもRTSPストリームを維持する", async () => {
     vi.useFakeTimers();
-    writableEnv.RECOGNITION_TIMEOUT = 150;
+    writableEnv.RECOGNITION_WINDOW = 150;
     const detection = deferred<Buffer | undefined>();
     vi.mocked(detectFace).mockReturnValueOnce(detection.promise);
     const { recognition } = settleRecognition();
     sendFrame("processing");
     await vi.advanceTimersByTimeAsync(100);
-    await vi.waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
+    await waitFor(() => expect(detectFace).toHaveBeenCalledOnce());
     await vi.advanceTimersByTimeAsync(50);
     detection.resolve(undefined);
     await recognition;
@@ -722,10 +736,11 @@ describe("startFaceRecognition (RTSP)", () => {
   });
 
   test("RTSPストリーム読み取りエラーをログに記録する", async () => {
-    writableEnv.RECOGNITION_TIMEOUT = 150;
+    vi.useFakeTimers();
+    writableEnv.RECOGNITION_WINDOW = 150;
     const { recognition } = settleRecognition();
     child.stdout.destroy(new Error("broken stdout"));
-    await new Promise((resolve) => setTimeout(resolve, 160));
+    await vi.advanceTimersByTimeAsync(150);
     await recognition;
     expect(logger.warn).toHaveBeenCalledWith(
       "[RTSP] Stream reading failed:",
@@ -736,14 +751,14 @@ describe("startFaceRecognition (RTSP)", () => {
 
   test("スナップショットディレクトリの作成に失敗した場合、認識Promiseをrejectする", async () => {
     vi.mocked(mkdir).mockRejectedValueOnce(new Error("snapshot unavailable"));
-    vi.mocked(logger.isDebugEnabled).mockReturnValue(true);
+    writableEnv.DEBUG_SNAPSHOT_ENABLED = true;
     const recognition = startFaceRecognition();
-    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalledOnce());
+    await waitFor(() => expect(spawnMock).toHaveBeenCalledOnce());
     await expect(recognition).rejects.toThrow("snapshot unavailable");
   });
 
   test("デバッグモードの場合、フレーム画像と合成画像を保存する", async () => {
-    vi.mocked(logger.isDebugEnabled).mockReturnValue(true);
+    writableEnv.DEBUG_SNAPSHOT_ENABLED = true;
     vi.mocked(recognizeFace).mockResolvedValue({
       status: "matched",
       userId: "debug-person",
@@ -751,9 +766,9 @@ describe("startFaceRecognition (RTSP)", () => {
     });
     const { recognition } = settleRecognition();
     sendFrame("debug-image");
-    await vi.waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
+    await waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     await recognition;
-    await vi.waitFor(() => expect(writeFile).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(writeFile).toHaveBeenCalledTimes(2));
     expect(mkdir).toHaveBeenCalledWith(expect.stringContaining("snapshot"), {
       recursive: true,
     });

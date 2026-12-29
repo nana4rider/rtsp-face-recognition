@@ -29,6 +29,7 @@ export async function stopStream(): Promise<void> {
   const current = stream;
   stream = undefined;
   latestFrame = undefined;
+  lastRecognitionStartedAt = undefined;
   motionController?.abort();
   motionController = undefined;
   if (current) await current.stop();
@@ -47,9 +48,9 @@ export function startFaceRecognition(): Promise<void> | undefined {
 function canStartFaceRecognition(): boolean {
   return (
     !activeRecognition &&
-    (env.RECOGNITION_COOLDOWN <= 0 ||
+    (env.RECOGNITION_WINDOW <= 0 ||
       lastRecognitionStartedAt === undefined ||
-      Date.now() - lastRecognitionStartedAt >= env.RECOGNITION_COOLDOWN)
+      Date.now() - lastRecognitionStartedAt >= env.RECOGNITION_WINDOW)
   );
 }
 

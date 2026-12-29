@@ -1,4 +1,4 @@
-import { cleanEnv, makeValidator, num, port, str, url } from "envalid";
+import { bool, cleanEnv, makeValidator, num, port, str, url } from "envalid";
 
 /* v8 ignore next */
 const rtspUrl = makeValidator<string>((value) => {
@@ -23,6 +23,10 @@ const env = cleanEnv(process.env, {
     desc: "ログレベル",
     default: "info",
     testDefault: "debug",
+  }),
+  DEBUG_SNAPSHOT_ENABLED: bool({
+    desc: "デバッグ用のフレーム画像をファイルに保存する",
+    default: false,
   }),
   PORT: port({
     desc: "HTTPサーバーのポート",
@@ -76,15 +80,10 @@ const env = cleanEnv(process.env, {
     example: "http://webhook.local",
     testDefault: "http://webhook.local",
   }),
-  RECOGNITION_TIMEOUT: num({
-    desc: "顔認識処理を開始してから自動終了するまでの時間",
+  RECOGNITION_WINDOW: num({
+    desc: "認識処理の最大実行時間と次の認識を許可するまでの時間(ms)",
     default: 60000,
     testDefault: 500,
-  }),
-  RECOGNITION_COOLDOWN: num({
-    desc: "顔認識処理の開始から次の処理を受け付けるまでの時間",
-    default: 60000,
-    testDefault: 0,
   }),
   RTSP_FRAME_INTERVAL: num({
     desc: "RTSPフレーム確認の最小間隔",
