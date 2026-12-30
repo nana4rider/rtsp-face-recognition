@@ -22,8 +22,7 @@ export default async function detectFace(
   if (!response.ok) {
     /* v8 ignore if -- @preserve */
     if (logger.isDebugEnabled()) {
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-      const json: { error: string } = await response.json();
+      const json = (await response.json()) as { error: string };
       logger.debug(`response: ${json.error}`);
     }
     return undefined;
