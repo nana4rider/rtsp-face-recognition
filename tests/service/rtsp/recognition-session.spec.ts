@@ -14,7 +14,7 @@ describe("getRecognitionRetryInterval", () => {
     [0, 500],
     [1, 800],
     [2, 1100],
-  ])("attempt %i uses %i ms", (attemptIndex, expectedInterval) => {
-    expect(getRecognitionRetryInterval(attemptIndex)).toBe(expectedInterval);
+  ])("retry count %i uses %i ms", (retryCount, expectedInterval) => {
+    expect(getRecognitionRetryInterval(retryCount)).toBe(expectedInterval);
   });
 });

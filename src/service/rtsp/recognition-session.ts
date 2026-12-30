@@ -10,10 +10,10 @@ import dayjs from "dayjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-export function getRecognitionRetryInterval(attemptIndex: number): number {
+export function getRecognitionRetryInterval(retryCount: number): number {
   return (
     env.RECOGNITION_RETRY_INTERVAL +
-    env.RECOGNITION_RETRY_INTERVAL_STEP * attemptIndex
+    env.RECOGNITION_RETRY_INTERVAL_STEP * retryCount
   );
 }
 
@@ -45,7 +45,6 @@ async function processFrames(
   const startedAt = performance.now();
   const faceImageBuffers: Buffer[] = [];
   let retryCount = 0;
-  let recognitionAttemptCount = 0;
   let detectWebhookSent = false;
   let previousFrame: Buffer | undefined;
 
@@ -79,10 +78,9 @@ async function processFrames(
     }
 
     const recognitionInterval = waitForInterval(
-      getRecognitionRetryInterval(recognitionAttemptCount),
+      getRecognitionRetryInterval(retryCount),
       signal,
     );
-    recognitionAttemptCount++;
     const composite = await composeImages(faceImageBuffers);
     let result: RecognizeResult | undefined;
     try {
