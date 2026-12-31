@@ -3,7 +3,7 @@ import logger from "@/logger";
 import detectFace from "@/service/face/detect";
 import type { RecognizeResult } from "@/service/face/recognize";
 import recognizeFace from "@/service/face/recognize";
-import triggerWebhook from "@/service/webhook";
+import sendWebhook from "@/service/webhook";
 import { composeImages } from "@/util/imageUtil";
 import waitForInterval from "@/util/waitForInterval";
 import dayjs from "dayjs";
@@ -71,7 +71,7 @@ async function processFrames(
     if (faceImageBuffers.length !== env.RECOGNITION_FACE_COUNT) continue;
     if (!detectWebhookSent) {
       detectWebhookSent = true;
-      void triggerWebhook({
+      void sendWebhook({
         type: "detect",
         image: imageBuffer.toString("base64"),
       });
@@ -94,7 +94,7 @@ async function processFrames(
     );
     const duration = Math.round(performance.now() - startedAt);
     if (result?.status === "matched") {
-      await triggerWebhook({
+      await sendWebhook({
         type: "recognition",
         result,
         duration,
@@ -103,6 +103,7 @@ async function processFrames(
       return;
     }
 
+    // NOTE: 閾値未満は本人である可能性が非常に高いので、リトライ回数を増やさない(待機時間も増えない)。
     if (result?.status !== "below_threshold") {
       retryCount++;
       if (retryCount > env.RECOGNITION_MAX_RETRIES) return;

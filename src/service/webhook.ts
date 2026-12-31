@@ -2,9 +2,7 @@ import env from "@/env";
 import logger from "@/logger";
 import type { JsonValue } from "type-fest";
 
-export default async function triggerWebhook(
-  payload: JsonValue,
-): Promise<void> {
+export default async function sendWebhook(payload: JsonValue): Promise<void> {
   try {
     const response = await fetch(env.WEBHOOK, {
       method: "POST",

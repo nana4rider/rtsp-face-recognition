@@ -3,7 +3,7 @@ import logger from "@/logger";
 import { decodeMotionFrame, hasMotion } from "@/service/rtsp/motion";
 import recognizeFromStream from "@/service/rtsp/recognition-session";
 import PersistentRtspStream from "@/service/rtsp/stream";
-import triggerWebhook from "@/service/webhook";
+import sendWebhook from "@/service/webhook";
 import waitForInterval from "@/util/waitForInterval";
 
 let activeRecognition: Promise<void> | undefined;
@@ -87,7 +87,7 @@ async function monitorMotion(signal: AbortSignal): Promise<void> {
     if (signal.aborted) return;
     if (previousPixels && hasMotion(previousPixels, pixels)) {
       previousPixels = undefined;
-      void triggerWebhook({ type: "motion" });
+      void sendWebhook({ type: "motion" });
       const recognition = startFaceRecognition();
       void recognition?.catch((err: unknown) => {
         logger.error("[RTSP] Face recognition failed:", err);

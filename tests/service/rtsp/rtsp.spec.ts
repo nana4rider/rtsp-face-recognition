@@ -4,7 +4,7 @@ import detectFace from "@/service/face/detect";
 import recognizeFace from "@/service/face/recognize";
 import * as motionService from "@/service/rtsp/motion";
 import { startFaceRecognition, startStream, stopStream } from "@/service/rtsp";
-import triggerWebhook from "@/service/webhook";
+import sendWebhook from "@/service/webhook";
 import * as imageUtil from "@/util/imageUtil";
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -139,7 +139,7 @@ describe("startFaceRecognition (RTSP)", () => {
     vi.mocked(imageUtil.composeImages).mockImplementation((images) =>
       Promise.resolve(Buffer.concat(images)),
     );
-    vi.mocked(triggerWebhook).mockResolvedValue(undefined);
+    vi.mocked(sendWebhook).mockResolvedValue(undefined);
     vi.mocked(mkdir).mockResolvedValue(undefined);
     vi.mocked(writeFile).mockResolvedValue(undefined);
     startStream();
@@ -179,7 +179,7 @@ describe("startFaceRecognition (RTSP)", () => {
       expect.stringContaining(env.RTSP_URL),
     );
     expect(detectFace).toHaveBeenCalledWith(jpeg("image-1"));
-    expect(triggerWebhook).toHaveBeenCalledWith({
+    expect(sendWebhook).toHaveBeenCalledWith({
       type: "recognition",
       result,
       duration: expect.any(Number) as unknown,
@@ -218,12 +218,12 @@ describe("startFaceRecognition (RTSP)", () => {
     await waitFor(() => expect(compare).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     await waitFor(() =>
-      expect(triggerWebhook).toHaveBeenCalledWith(
+      expect(sendWebhook).toHaveBeenCalledWith(
         expect.objectContaining({ type: "recognition" }),
       ),
     );
 
-    expect(triggerWebhook).toHaveBeenCalledWith({ type: "motion" });
+    expect(sendWebhook).toHaveBeenCalledWith({ type: "motion" });
     decode.mockRestore();
     compare.mockRestore();
   });
@@ -598,12 +598,12 @@ describe("startFaceRecognition (RTSP)", () => {
       "[Recognition] Failed:",
       expect.any(Error),
     );
-    expect(triggerWebhook).toHaveBeenCalledTimes(2);
-    expect(triggerWebhook).toHaveBeenNthCalledWith(1, {
+    expect(sendWebhook).toHaveBeenCalledTimes(2);
+    expect(sendWebhook).toHaveBeenNthCalledWith(1, {
       type: "detect",
       image: jpeg("first-attempt").toString("base64"),
     });
-    expect(triggerWebhook).toHaveBeenLastCalledWith({
+    expect(sendWebhook).toHaveBeenLastCalledWith({
       type: "recognition",
       result,
       duration: expect.any(Number) as unknown,
@@ -638,8 +638,8 @@ describe("startFaceRecognition (RTSP)", () => {
     await recognition;
 
     expect(recognizeFace).toHaveBeenCalledTimes(3);
-    expect(triggerWebhook).toHaveBeenCalledTimes(2);
-    expect(triggerWebhook).toHaveBeenCalledWith({
+    expect(sendWebhook).toHaveBeenCalledTimes(2);
+    expect(sendWebhook).toHaveBeenCalledWith({
       type: "detect",
       image: jpeg("below-threshold").toString("base64"),
     });
@@ -715,7 +715,7 @@ describe("startFaceRecognition (RTSP)", () => {
     await vi.advanceTimersByTimeAsync(150);
     await recognition;
     expect(recognizeFace).not.toHaveBeenCalled();
-    expect(triggerWebhook).not.toHaveBeenCalled();
+    expect(sendWebhook).not.toHaveBeenCalled();
   });
 
   test("認識がタイムアウトしてもRTSPストリームを維持する", async () => {

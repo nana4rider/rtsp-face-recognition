@@ -1,6 +1,6 @@
 import env from "@/env";
 import logger from "@/logger";
-import triggerWebhook from "@/service/webhook";
+import sendWebhook from "@/service/webhook";
 
 const mockFetchResponse = vi.fn<() => Response>();
 vi.stubGlobal(
@@ -16,7 +16,7 @@ vi.mock("@/logger", () => ({
   },
 }));
 
-describe("triggerWebhook", () => {
+describe("sendWebhook", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -28,7 +28,7 @@ describe("triggerWebhook", () => {
       status: 200,
     } as Response);
 
-    await expect(triggerWebhook(payload)).resolves.toBeUndefined();
+    await expect(sendWebhook(payload)).resolves.toBeUndefined();
 
     expect(fetch).toHaveBeenCalledExactlyOnceWith(env.WEBHOOK, {
       method: "POST",
@@ -47,7 +47,7 @@ describe("triggerWebhook", () => {
       text: () => Promise.resolve("Service Unavailable"),
     } as Response);
 
-    await expect(triggerWebhook({ key: "value" })).resolves.toBeUndefined();
+    await expect(sendWebhook({ key: "value" })).resolves.toBeUndefined();
 
     expect(logger.warn).toHaveBeenCalledWith(
       "[Webhook] Request failed:",
@@ -59,7 +59,7 @@ describe("triggerWebhook", () => {
     const error = new Error("network unavailable");
     vi.mocked(fetch).mockRejectedValueOnce(error);
 
-    await expect(triggerWebhook({ key: "value" })).resolves.toBeUndefined();
+    await expect(sendWebhook({ key: "value" })).resolves.toBeUndefined();
 
     expect(logger.warn).toHaveBeenCalledWith(
       "[Webhook] Request failed:",
