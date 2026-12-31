@@ -55,6 +55,25 @@ graph TD
 
 必要な環境変数の一覧は[こちら](src/env.ts)をご確認ください。
 
+#### AWS IAM 権限
+
+顔認識の実行には、`AWS_REKOGNITION_COLLECTION_ID` で指定したコレクションに対する `rekognition:SearchUsersByImage` 権限が必要です。実行時の IAM ユーザーまたはロールに、対象コレクションだけを許可するポリシーを設定してください。
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "rekognition:SearchUsersByImage",
+      "Resource": "arn:aws:rekognition:REGION:ACCOUNT_ID:collection/COLLECTION_ID"
+    }
+  ]
+}
+```
+
+`REGION`、`ACCOUNT_ID`、`COLLECTION_ID` は利用するコレクションに合わせて置き換えてください。このアプリはコレクションの作成や顔・ユーザーの登録を行わないため、それらの操作に必要な権限は実行ロールに含める必要はありません。
+
 ### Native
 
 ```sh
@@ -80,4 +99,4 @@ docker run -d \
 ## リンク
 
 - [Face Detector](https://github.com/nana4rider/face-detector)
-- [Amazon Rekognition API SearchFacesByImageCommand](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/rekognition/command/SearchFacesByImageCommand/)
+- [Amazon Rekognition API SearchUsersByImage](https://docs.aws.amazon.com/rekognition/latest/APIReference/API_SearchUsersByImage.html)
