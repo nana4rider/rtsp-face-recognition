@@ -4,7 +4,7 @@ import type { JsonValue } from "type-fest";
 
 export default async function sendWebhook(payload: JsonValue): Promise<void> {
   try {
-    const response = await fetch(env.WEBHOOK, {
+    const response = await fetch(env.WEBHOOK_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

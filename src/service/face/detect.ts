@@ -7,14 +7,14 @@ export default async function detectFace(
 ): Promise<Buffer | undefined> {
   const reqBlob = bufferToBlob(imageBuffer);
   const formData = new FormData();
-  formData.append("minSize", env.DETECT_MIN_SIZE.toString());
-  if (env.DETECT_MAX_SIZE !== undefined) {
-    formData.append("maxSize", env.DETECT_MAX_SIZE.toString());
+  formData.append("minSize", env.FACE_DETECTOR_MIN_SIZE.toString());
+  if (env.FACE_DETECTOR_MAX_SIZE !== undefined) {
+    formData.append("maxSize", env.FACE_DETECTOR_MAX_SIZE.toString());
   }
-  formData.append("padding", env.DETECT_PADDING.toString());
+  formData.append("padding", env.FACE_DETECTOR_PADDING.toString());
   formData.append("file", reqBlob, "image.jpg");
 
-  const response = await fetch(`${env.FACE_DETECTOR_API}/detect`, {
+  const response = await fetch(`${env.FACE_DETECTOR_API_URL}/detect`, {
     method: "POST",
     body: formData,
   });

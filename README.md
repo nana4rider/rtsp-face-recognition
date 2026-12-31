@@ -37,7 +37,7 @@ graph TD
 
 ### 設定
 
-`.env` に `RTSP_URL`（RTSP/RTSPS URL）と `WEBHOOK` を設定します。RTSP映像はFFmpegでJPEGフレームへ変換します（Dockerイメージには同梱済みです）。
+`.env` に `RTSP_URL`（RTSP/RTSPS URL）と `WEBHOOK_URL` を設定します。RTSP映像はFFmpegでJPEGフレームへ変換します（Dockerイメージには同梱済みです）。
 
 主な設定:
 

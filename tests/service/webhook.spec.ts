@@ -30,7 +30,7 @@ describe("sendWebhook", () => {
 
     await expect(sendWebhook(payload)).resolves.toBeUndefined();
 
-    expect(fetch).toHaveBeenCalledExactlyOnceWith(env.WEBHOOK, {
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(env.WEBHOOK_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

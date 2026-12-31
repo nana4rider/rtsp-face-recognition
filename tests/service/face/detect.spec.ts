@@ -25,7 +25,7 @@ describe("detectFace", () => {
     const result = await detectFace(Buffer.from("requestData"));
 
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      `${env.FACE_DETECTOR_API}/detect`,
+      `${env.FACE_DETECTOR_API_URL}/detect`,
       expect.objectContaining({
         method: "POST",
         body: expect.any(FormData) as FormData,
@@ -44,7 +44,7 @@ describe("detectFace", () => {
 
     expect(fetch).toHaveBeenNthCalledWith(
       1,
-      `${env.FACE_DETECTOR_API}/detect`,
+      `${env.FACE_DETECTOR_API_URL}/detect`,
       expect.objectContaining({
         method: "POST",
         body: expect.any(FormData) as FormData,
@@ -54,9 +54,9 @@ describe("detectFace", () => {
   });
 
   test("オプションがリクエストに反映される", async () => {
-    writableEnv.DETECT_MIN_SIZE = 100;
-    writableEnv.DETECT_MAX_SIZE = 150;
-    writableEnv.DETECT_PADDING = 10;
+    writableEnv.FACE_DETECTOR_MIN_SIZE = 100;
+    writableEnv.FACE_DETECTOR_MAX_SIZE = 150;
+    writableEnv.FACE_DETECTOR_PADDING = 10;
     const requestData = Buffer.from("requestData");
 
     mockFetchResponse.mockReturnValueOnce({
@@ -68,7 +68,7 @@ describe("detectFace", () => {
 
     expect(fetch).toHaveBeenNthCalledWith(
       1,
-      `${env.FACE_DETECTOR_API}/detect`,
+      `${env.FACE_DETECTOR_API_URL}/detect`,
       expect.objectContaining({
         method: "POST",
       }),
