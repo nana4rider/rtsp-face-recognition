@@ -96,8 +96,9 @@ const env = cleanEnv(process.env, {
     default: 40,
   }),
   MOTION_CHANGED_PIXEL_PERCENT: num({
+    // NOTE: 値が低すぎると強風や砂嵐で反応する
     desc: "モーション検知に必要な変化画素の割合(%)",
-    default: 2,
+    default: 3.4,
   }),
 
   // Face Detector
