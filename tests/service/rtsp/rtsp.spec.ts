@@ -179,10 +179,10 @@ describe("startFaceRecognition (RTSP)", () => {
       expect.stringContaining(env.RTSP_URL),
     );
     expect(detectFace).toHaveBeenCalledWith(jpeg("image-1"));
-    expect(sendWebhook).toHaveBeenCalledWith({
-      type: "recognition",
-      result,
-      duration: expect.any(Number) as unknown,
+    expect(sendWebhook).toHaveBeenCalledWith("face.recognized", {
+      userId: result.userId,
+      similarity: result.similarity,
+      durationMs: expect.any(Number) as number,
       retryCount: 0,
     });
     expect(child.kill).not.toHaveBeenCalled();
@@ -219,11 +219,12 @@ describe("startFaceRecognition (RTSP)", () => {
     await waitFor(() => expect(recognizeFace).toHaveBeenCalledOnce());
     await waitFor(() =>
       expect(sendWebhook).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "recognition" }),
+        "face.recognized",
+        expect.objectContaining({ userId: "motion-person" }),
       ),
     );
 
-    expect(sendWebhook).toHaveBeenCalledWith({ type: "motion" });
+    expect(sendWebhook).toHaveBeenCalledWith("motion.detected", {});
     decode.mockRestore();
     compare.mockRestore();
   });
@@ -599,14 +600,16 @@ describe("startFaceRecognition (RTSP)", () => {
       expect.any(Error),
     );
     expect(sendWebhook).toHaveBeenCalledTimes(2);
-    expect(sendWebhook).toHaveBeenNthCalledWith(1, {
-      type: "detect",
-      image: jpeg("first-attempt").toString("base64"),
+    expect(sendWebhook).toHaveBeenNthCalledWith(1, "face.detected", {
+      image: {
+        mimeType: "image/jpeg",
+        base64: jpeg("first-attempt").toString("base64"),
+      },
     });
-    expect(sendWebhook).toHaveBeenLastCalledWith({
-      type: "recognition",
-      result,
-      duration: expect.any(Number) as unknown,
+    expect(sendWebhook).toHaveBeenLastCalledWith("face.recognized", {
+      userId: result.userId,
+      similarity: result.similarity,
+      durationMs: expect.any(Number) as number,
       retryCount: 1,
     });
   });
@@ -639,9 +642,11 @@ describe("startFaceRecognition (RTSP)", () => {
 
     expect(recognizeFace).toHaveBeenCalledTimes(3);
     expect(sendWebhook).toHaveBeenCalledTimes(2);
-    expect(sendWebhook).toHaveBeenCalledWith({
-      type: "detect",
-      image: jpeg("below-threshold").toString("base64"),
+    expect(sendWebhook).toHaveBeenCalledWith("face.detected", {
+      image: {
+        mimeType: "image/jpeg",
+        base64: jpeg("below-threshold").toString("base64"),
+      },
     });
   });
 

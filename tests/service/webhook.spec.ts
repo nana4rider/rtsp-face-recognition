@@ -22,21 +22,44 @@ describe("sendWebhook", () => {
   });
 
   test("sends a JSON payload and resolves on success", async () => {
-    const payload = { key: "value" };
+    const data = {
+      image: {
+        mimeType: "image/jpeg",
+        base64: "ZmFjZQ==",
+      },
+    };
     mockFetchResponse.mockReturnValueOnce({
       ok: true,
       status: 200,
     } as Response);
 
-    await expect(sendWebhook(payload)).resolves.toBeUndefined();
+    await expect(sendWebhook("face.detected", data)).resolves.toBeUndefined();
 
-    expect(fetch).toHaveBeenCalledExactlyOnceWith(env.WEBHOOK_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      env.WEBHOOK_URL,
+      expect.objectContaining({
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: expect.any(String) as string,
+      }),
+    );
+    const call = vi.mocked(fetch).mock.calls[0];
+    expect(call).toBeDefined();
+    const body = call?.[1]?.body;
+    expect(body).toBeTypeOf("string");
+    const request = JSON.parse(body as string) as {
+      type: string;
+      occurredAt: string;
+      data: typeof data;
+    };
+    expect(request).toEqual({
+      type: "face.detected",
+      occurredAt: expect.any(String) as string,
+      data,
     });
+    expect(Number.isNaN(Date.parse(request.occurredAt))).toBe(false);
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
@@ -47,7 +70,7 @@ describe("sendWebhook", () => {
       text: () => Promise.resolve("Service Unavailable"),
     } as Response);
 
-    await expect(sendWebhook({ key: "value" })).resolves.toBeUndefined();
+    await expect(sendWebhook("motion.detected", {})).resolves.toBeUndefined();
 
     expect(logger.warn).toHaveBeenCalledWith(
       "[Webhook] Request failed:",
@@ -59,7 +82,7 @@ describe("sendWebhook", () => {
     const error = new Error("network unavailable");
     vi.mocked(fetch).mockRejectedValueOnce(error);
 
-    await expect(sendWebhook({ key: "value" })).resolves.toBeUndefined();
+    await expect(sendWebhook("motion.detected", {})).resolves.toBeUndefined();
 
     expect(logger.warn).toHaveBeenCalledWith(
       "[Webhook] Request failed:",

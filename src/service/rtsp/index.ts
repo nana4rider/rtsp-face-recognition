@@ -87,7 +87,7 @@ async function monitorMotion(signal: AbortSignal): Promise<void> {
     if (signal.aborted) return;
     if (previousPixels && hasMotion(previousPixels, pixels)) {
       previousPixels = undefined;
-      void sendWebhook({ type: "motion" });
+      void sendWebhook("motion.detected", {});
       const recognition = startFaceRecognition();
       void recognition?.catch((err: unknown) => {
         logger.error("[RTSP] Face recognition failed:", err);

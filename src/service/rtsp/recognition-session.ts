@@ -71,9 +71,11 @@ async function processFrames(
     if (faceImageBuffers.length !== env.RECOGNITION_FACE_COUNT) continue;
     if (!detectWebhookSent) {
       detectWebhookSent = true;
-      void sendWebhook({
-        type: "detect",
-        image: imageBuffer.toString("base64"),
+      void sendWebhook("face.detected", {
+        image: {
+          mimeType: "image/jpeg",
+          base64: imageBuffer.toString("base64"),
+        },
       });
     }
 
@@ -94,10 +96,10 @@ async function processFrames(
     );
     const duration = Math.round(performance.now() - startedAt);
     if (result?.status === "matched") {
-      await sendWebhook({
-        type: "recognition",
-        result,
-        duration,
+      await sendWebhook("face.recognized", {
+        userId: result.userId,
+        similarity: result.similarity,
+        durationMs: duration,
         retryCount,
       });
       return;
