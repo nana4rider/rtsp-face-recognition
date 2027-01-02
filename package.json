@@ -1,6 +1,6 @@
 {
   "name": "rtsp-face-recognition",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "description": "RTSPストリームから画像を取得して顔認識し、Webhookで結果を通知するアプリケーション",
   "author": "nana4rider",
   "license": "ISC",
@@ -18,28 +18,28 @@
     "prepare": "lefthook install || true"
   },
   "dependencies": {
-    "@aws-sdk/client-rekognition": "^3.1156.0",
+    "@aws-sdk/client-rekognition": "^3.1200.0",
     "dayjs": "^1.11.23",
     "envalid": "^9.0.0",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "winston": "^3.19.0"
   },
   "devDependencies": {
     "@esbuild-plugins/tsconfig-paths": "^0.1.2",
     "@eslint/js": "^10.0.1",
-    "@types/node": "^26.0.0",
-    "@vitest/coverage-v8": "^5.0.5",
-    "@vitest/eslint-plugin": "^1.6.28",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "@vitest/eslint-plugin": "^1.6.30",
     "esbuild": "^0.28.2",
-    "eslint": "^10.13.0",
-    "globals": "^17.13.0",
-    "lefthook": "^2.1.4",
-    "prettier": "^3.9.10",
-    "tsx": "^4.23.15",
-    "type-fest": "^5.10.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "lefthook": "^2.3.3",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.18",
+    "type-fest": "^6.0.3",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.0",
-    "vitest": "^5.0.5"
+    "typescript-eslint": "^8.79.0",
+    "vitest": "^5.1.2"
   },
   "allowScripts": {
     "esbuild": true,

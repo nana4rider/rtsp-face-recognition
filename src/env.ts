@@ -1,23 +1,29 @@
 /* v8 ignore file -- @preserve */
-import { bool, cleanEnv, makeValidator, num, port, str } from "envalid";
+import {
+  bool,
+  cleanEnv,
+  defaultReporter,
+  EnvError,
+  makeValidator,
+  num,
+  port,
+  str,
+} from "envalid";
 
 const MIN_REKOGNITION_FACE_IMAGE_SIZE = 80;
 
-const rtspUrl = makeValidator<string>((value) => {
-  const parsed = new URL(value);
-  if (!["rtsp:", "rtsps:"].includes(parsed.protocol)) {
-    throw new Error("RTSP_URL must use rtsp or rtsps");
-  }
-  return value;
-});
+function createProtocolUrlValidator(protocols: readonly string[]) {
+  return makeValidator<string>((value) => {
+    const parsed = new URL(value);
+    if (!protocols.includes(parsed.protocol.replace(/:$/, ""))) {
+      throw new Error(`Must use ${protocols.join(" or ")}`);
+    }
+    return value;
+  });
+}
 
-const httpUrl = makeValidator<string>((value) => {
-  const parsed = new URL(value);
-  if (!["http:", "https:"].includes(parsed.protocol)) {
-    throw new Error("URL must use http or https");
-  }
-  return value;
-});
+const rtspUrl = createProtocolUrlValidator(["rtsp", "rtsps"]);
+const httpUrl = createProtocolUrlValidator(["http", "https"]);
 
 const cropIsConfigured = (env: Record<string, unknown>) =>
   [
@@ -162,13 +168,17 @@ const env = cleanEnv(process.env, {
   }),
 });
 
-if (
-  env.FACE_DETECTOR_MIN_SIZE + env.FACE_DETECTOR_PADDING * 2 <
-  MIN_REKOGNITION_FACE_IMAGE_SIZE
-) {
-  throw new Error(
-    `FACE_DETECTOR_MIN_SIZE + FACE_DETECTOR_PADDING * 2 must be at least ${MIN_REKOGNITION_FACE_IMAGE_SIZE}`,
+const rekognitionFaceImageSize =
+  env.FACE_DETECTOR_MIN_SIZE + env.FACE_DETECTOR_PADDING * 2;
+if (rekognitionFaceImageSize < MIN_REKOGNITION_FACE_IMAGE_SIZE) {
+  const error = new EnvError(
+    `FACE_DETECTOR_MIN_SIZE + FACE_DETECTOR_PADDING * 2 must be at least ${MIN_REKOGNITION_FACE_IMAGE_SIZE} (got ${rekognitionFaceImageSize})`,
   );
+
+  defaultReporter({
+    errors: { FACE_DETECTOR_MIN_SIZE: error },
+    env,
+  });
 }
 
 export default env;
