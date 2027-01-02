@@ -82,8 +82,8 @@ const env = cleanEnv(process.env, {
     testDefault: 1,
   }),
   FFMPEG_JPEG_QUALITY: num({
-    desc: "FFmpegのJPEG出力品質",
-    default: 1,
+    desc: "FFmpegのJPEG出力品質(2-31)",
+    default: 2,
   }),
 
   // 動体検知
